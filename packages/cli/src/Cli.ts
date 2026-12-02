@@ -131,6 +131,9 @@ const publish = Command.make(
       if (Option.isSome(input.visibility) && input.visibility.value !== view.artifact.visibility) {
         view = yield* client.artifacts.update({ params: { id }, payload: { visibility: input.visibility.value } })
       }
+      if (view.artifact.kind !== kind && (Option.isSome(input.kind) || input.file !== "-")) {
+        yield* Console.error(`warning: ${id} is ${view.artifact.kind}; the kind is fixed at creation, not ${kind}`)
+      }
     }
     const { artifact } = view
     const result = {

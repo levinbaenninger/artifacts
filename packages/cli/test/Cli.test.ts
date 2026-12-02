@@ -218,6 +218,7 @@ describe("publish", () => {
       env: loggedIn,
     })
     expect(JSON.parse(v2.stdout)).toMatchObject({ id, version: 2, title: "First", kind: "html" })
+    expect(v2.stderr).toBe(`warning: ${id} is html; the kind is fixed at creation, not markdown`)
     await run(["publish", file("notes.md", "# Second"), "--id", id], { env: loggedIn })
     await run(["publish", file("n.md", "# Ignored"), "--id", id, "--title", "Third"], { env: loggedIn })
     expect(payloads.slice(1)).toEqual([

@@ -11,6 +11,7 @@ import { Effect, Layer, Redacted } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { afterEach, describe, expect, it } from "vite-plus/test"
+import content from "../../content/src/worker.ts"
 import { Blobs, R2BlobStore } from "../src/Blobs.ts"
 import { AccountLive } from "../src/handlers/account.ts"
 import { ArtifactsLive } from "../src/handlers/artifacts.ts"
@@ -21,12 +22,24 @@ import { RuntimeEnv } from "../src/RuntimeEnv.ts"
 const SIGNING_KEY = "test-signing-key"
 const CONTENT_URL = "http://content.test"
 
-/** R2, as the api uses it: put, list by prefix, delete. `beforePut` runs ahead of each put, to force an interleaving. */
-const memoryBucket = (objects: Map<string, Uint8Array>, beforePut: () => Promise<void>) =>
+/**
+ * R2, as the api and the content Worker use it. `hooks.before` runs ahead of each put and `hooks.after` once it
+ * landed, to force an interleaving.
+ */
+const memoryBucket = (
+  objects: Map<string, Uint8Array>,
+  hooks: { readonly before: () => Promise<void>; readonly after: () => Promise<void> },
+) =>
   ({
     put: async (key: string, bytes: Uint8Array) => {
-      await beforePut()
+      await hooks.before()
       objects.set(key, bytes)
+      await hooks.after()
+    },
+    head: async (key: string) => (objects.has(key) ? { key } : null),
+    get: async (key: string) => {
+      const bytes = objects.get(key)
+      return bytes === undefined ? null : { body: bytes, text: async () => new TextDecoder().decode(bytes) }
     },
     list: async ({ prefix }: { prefix: string }) => ({
       objects: [...objects.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })),
@@ -98,14 +111,14 @@ const world = (
 ) => {
   const { library = MemoryLibraryStore, sharedArtifact = SharedArtifactLive } = options
   const objects = new Map<string, Uint8Array>()
-  let nextPut: (() => Promise<void>) | undefined
-  const beforePut = () => {
-    const hook = nextPut
-    nextPut = undefined
+  const nextPut: { before?: () => Promise<void>; after?: () => Promise<void> } = {}
+  const once = (slot: "before" | "after") => () => {
+    const hook = nextPut[slot]
+    delete nextPut[slot]
     return hook?.() ?? Promise.resolve()
   }
   const env = {
-    BUCKET: memoryBucket(objects, beforePut),
+    BUCKET: memoryBucket(objects, { before: once("before"), after: once("after") }),
     CONTENT_SIGNING_KEY: SIGNING_KEY,
     CONTENT_URL,
     AUTH_MODE: "password",
@@ -136,9 +149,15 @@ const world = (
   }
   /** Runs `hook` once, before the next R2 put lands. */
   const beforeNextPut = (hook: () => Promise<void>) => {
-    nextPut = hook
+    nextPut.before = hook
   }
-  return { objects, call, beforeNextPut }
+  /** Runs `hook` once, right after the next R2 put lands. */
+  const afterNextPut = (hook: () => Promise<void>) => {
+    nextPut.after = hook
+  }
+  /** GET on the content Worker, over this world's bucket. */
+  const fetchContent = (url: string) => content.fetch(new Request(url), env)
+  return { objects, call, beforeNextPut, afterNextPut, fetchContent }
 }
 
 const html = (n: number) => `<!doctype html><h1>version ${n}</h1>`
@@ -278,12 +297,12 @@ describe("public api over the model", () => {
     await call("POST", `/artifacts/${id}/versions`, { as: "sam", body: { content: html(2) } })
     expect(objects.size).toBe(2)
     expect((await call("DELETE", `/artifacts/${id}`, { as: "sam" })).status).toBe(204)
-    expect(objects.size).toBe(0)
+    expect([...objects.keys()]).toEqual([ContentUrl.tombstoneKey(id)])
     expect(await call("GET", `/artifacts/${id}`, { as: "sam" })).toEqual(notFound(id))
     expect(await call("DELETE", `/artifacts/${id}`, { as: "sam" })).toEqual(notFound(id))
   })
 
-  it("a publish that loses to a delete leaves no bytes behind", async () => {
+  it("a publish that loses to a delete leaves no version bytes behind", async () => {
     const { call, objects, beforeNextPut } = world()
     const { id } = (
       await call("POST", "/artifacts", { as: "sam", body: { title: "A", kind: "html", content: html(1) } })
@@ -296,7 +315,29 @@ describe("public api over the model", () => {
     const published = await call("POST", `/artifacts/${id}/versions`, { as: "sam", body: { content: html(2) } })
     expect(removed).toEqual({ status: 204, body: undefined })
     expect(published).toEqual(notFound(id))
-    expect([...objects.keys()]).toEqual([])
+    expect([...objects.keys()]).toEqual([ContentUrl.tombstoneKey(id)])
+  })
+
+  it("a deleted artifact's content is 404, even while a losing publish re-puts the bytes of a live version", async () => {
+    const { call, beforeNextPut, afterNextPut, fetchContent } = world()
+    const created = (
+      await call("POST", "/artifacts", { as: "sam", body: { title: "A", kind: "html", content: html(1) } })
+    ).body
+    const { id } = created.artifact
+    expect((await fetchContent(created.content.url)).status).toBe(200)
+    // The publish has passed the owner check; the delete and its sweep finish, then the same bytes land again.
+    let served: Response | undefined
+    beforeNextPut(async () => {
+      expect((await call("DELETE", `/artifacts/${id}`, { as: "sam" })).status).toBe(204)
+      afterNextPut(async () => {
+        served = await fetchContent(created.content.url)
+      })
+    })
+    expect(await call("POST", `/artifacts/${id}/versions`, { as: "sam", body: { content: html(1) } })).toEqual(
+      notFound(id),
+    )
+    expect(served?.status).toBe(404)
+    expect((await fetchContent(created.content.url)).status).toBe(404)
   })
 
   it("content over 5 MiB of UTF-8 is 413 before anything is stored; over the length cap it is 400", async () => {

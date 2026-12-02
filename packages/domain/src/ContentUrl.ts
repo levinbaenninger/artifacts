@@ -1,6 +1,15 @@
 import { Schema } from "effect"
 import { ArtifactId, Kind, Sha256, Version } from "./Api.ts"
 
+/** The R2 key of the bytes a content URL names: content-addressed inside the artifact's prefix. */
+export const objectKey = (artifactId: string, sha256: string) => `artifacts/${artifactId}/${sha256}`
+
+/**
+ * Written when the artifact is deleted, before its bytes are removed, and never removed itself (ids are not reused).
+ * While it exists the content origin serves nothing under the artifact, even bytes a losing publish stores again.
+ */
+export const tombstoneKey = (artifactId: string) => `artifacts/${artifactId}/.deleted`
+
 /** Lifetime of a signed content URL. */
 export const TTL_SECONDS = 600
 

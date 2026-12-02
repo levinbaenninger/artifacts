@@ -307,12 +307,13 @@ sig = base64url( HMAC-SHA256( CONTENT_SIGNING_KEY, "v1\n{artifactId}\n{version}\
 
 `sign(key, claims): Promise<string>` and `verify(key, url, nowSeconds): Promise<Claims | "malformed" | "forbidden">`,
 WebCrypto only, verification through `crypto.subtle.verify`. TTL 600 s. api signs; content verifies and never reads
-D1. Content Worker: malformed → 400, bad or expired signature → 403, missing object → 404, else 200. `html` is
+D1. Content Worker: malformed → 400, bad or expired signature → 403, missing object or tombstone → 404, else 200. `html` is
 served as stored; `markdown` is rendered with `marked` into a small styled page. Headers on every 200:
 `Content-Security-Policy: sandbox allow-scripts allow-popups allow-forms allow-modals` (each document gets an opaque
 origin, so artifacts cannot read each other's storage), `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer` (the signed URL must not leak to CDNs), `X-Robots-Tag: noindex`,
-`Cache-Control: private, max-age=<seconds left>`. It never sets a cookie. The web viewer embeds the URL in
+`Cache-Control: private, max-age=<seconds left>`. It never sets a cookie. A deleted artifact's R2 tombstone (`artifacts/<id>/.deleted`, written before its bytes are swept and never
+removed) makes every content URL for it 404, even for bytes an in-flight publish stores again after the sweep. The web viewer embeds the URL in
 `<iframe sandbox="allow-scripts allow-popups allow-forms allow-modals">`.
 
 ## 7. Infra: `alchemy.run.ts` and per-stage config

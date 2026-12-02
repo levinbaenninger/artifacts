@@ -32,8 +32,8 @@ export const encode = (content: string) => {
 
 const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("")
 
-/** R2 key: content-addressed inside the artifact, so a retried put is a no-op and delete is one prefix. */
-const objectKey = (id: Http.ArtifactId, sha256: string) => `artifacts/${id}/${sha256}`
+// Content-addressed inside the artifact, so a retried put is a no-op and delete is one prefix.
+const { objectKey, tombstoneKey } = Http.ContentUrl
 
 /** Version bytes, stored before the command that names them by digest. */
 export class Blobs extends Context.Service<
@@ -65,7 +65,13 @@ export class Blobs extends Context.Service<
   )
 }
 
-/** The model's port: a deleted artifact's bytes leave R2. Removing twice is harmless. */
+/**
+ * The model's port: a deleted artifact's bytes leave R2. Removing twice is harmless.
+ *
+ * It runs for every committed delete, retried until it succeeds, and `DELETE` answers only after it ran. So the
+ * tombstone goes here, first: from then on the content origin serves nothing under the id, including bytes that an
+ * in-flight publish puts back after the sweep.
+ */
 export const R2BlobStore = Layer.effect(
   BlobStore,
   Effect.map(RuntimeEnv, (env) =>
@@ -73,10 +79,13 @@ export const R2BlobStore = Layer.effect(
       removeAll: (id) =>
         Effect.promise(async () => {
           const bucket = env().BUCKET
+          const tombstone = tombstoneKey(id)
+          await bucket.put(tombstone, "")
           let cursor: string | undefined
           do {
             const page = await bucket.list({ prefix: `artifacts/${id}/`, ...(cursor ? { cursor } : {}) })
-            if (page.objects.length > 0) await bucket.delete(page.objects.map((o) => o.key))
+            const keys = page.objects.map((o) => o.key).filter((key) => key !== tombstone)
+            if (keys.length > 0) await bucket.delete(keys)
             cursor = page.truncated ? page.cursor : undefined
           } while (cursor)
         }),

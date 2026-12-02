@@ -7,6 +7,8 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
+    "@alchemy.run/domain": "catalog:",
+    "alchemy": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

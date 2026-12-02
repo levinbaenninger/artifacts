@@ -6,10 +6,18 @@
 | ---------------------------------------------- | ------------ | --------- | ------------------------------------------------------------------------------ |
 | push to `main`                                 | `prod`       | `prod`    | `alchemy deploy`                                                               |
 | PR opened, reopened or pushed (same repo only) | `pr`         | `pr-<n>`  | `alchemy deploy`, a PR comment with the preview URL, `scripts/smoke.ts` on it  |
-| PR closed (same repo only)                     | `destroy-pr` | `pr-<n>`  | `alchemy destroy`; it refuses the stage `prod`                                 |
+| PR closed (same repo only)                     | `destroy-pr` | `pr-<n>`  | `alchemy destroy` from the PR's base revision; it refuses the stage `prod`     |
 
 Every job is skipped until the repository variable `DEPLOY_ENABLED` is `true`. Until then the workflow shows as
 skipped and needs no secrets. PRs from forks never deploy, because they get no secrets.
+
+The `prod` job runs in the GitHub environment `production`, which only `main` may deploy to. The PR jobs run in
+`preview`. Each environment holds its own Cloudflare token, so a PR job never sees prod's token or the GitHub OAuth
+secret.
+
+`destroy-pr` checks out the PR's base revision, not its head. `alchemy destroy` imports `alchemy.run.ts` and
+everything it imports, so destroying from the head would run the closed PR's code once more. If a PR added a resource
+type that the base's stack does not know yet, destroy may fail on it; destroy that stage by hand from the PR's branch.
 
 `ci.yml` needs none of this. Its `e2e` job runs the whole stack under `alchemy dev` with local state and runs the
 smoke against it.
@@ -17,6 +25,14 @@ smoke against it.
 ## One-time setup
 
 Do these in order. Steps 1 to 3 need a Cloudflare account; step 6 turns deploys on.
+
+**Isolate previews in their own Cloudflare account.** A PR job runs the PR's code with the preview token, and a
+Cloudflare token's write access covers the whole account. If the preview token works on prod's account, anyone who
+can push a branch to this repository can open a PR whose code changes or deletes prod. That holds for one token
+shared by both environments and equally for two tokens on one account. A separate account for previews, with its
+own token, state store and workers.dev subdomain, is the real isolation. Two tokens on one account still help, as
+each can be revoked alone, but they do not keep PR code away from prod. With a separate preview account, do steps 1
+to 3 once per account.
 
 ### 1. Find the account ID and the workers.dev subdomain
 
@@ -47,7 +63,9 @@ CLOUDFLARE_WORKERS_SUBDOMAIN=<subdomain> pnpm exec alchemy deploy --stage <stage
 
 Renaming the subdomain moves every stage's web host. Redeploy each stage after a rename, or sign-in on it fails.
 
-### 2. Create the CI API token
+### 2. Create the CI API tokens
+
+Create one token for `production` and one for `preview`, each on its own account (see above).
 
 **My Profile → API Tokens → Create Token → Create Custom Token.** Under **Permissions**, add these **Account**
 permissions. The dashboard calls write access "Edit".
@@ -64,7 +82,7 @@ permissions. The dashboard calls write access "Edit".
 | Secrets Store      | Edit   |
 | Workers Tail       | Read   |
 
-Under **Account Resources**, include only this account. Secrets Store is required: in CI, Alchemy reads the state
+Under **Account Resources**, include only that token's account. Secrets Store is required: in CI, Alchemy reads the state
 store's credentials from the account's Secrets Store.
 
 `pnpm exec alchemy provider cloudflare token --account-id <account id>` creates the same token from the terminal; pick
@@ -90,19 +108,52 @@ Prod signs in with GitHub only. On GitHub, **Settings → Developer settings →
 
 Then **Generate a new client secret**. Keep the client ID and the secret for step 5.
 
-### 5. Add the repository secrets
+### 5. Create the environments and add their secrets
+
+Create `production`, which only `main` may deploy to, and `preview`:
 
 ```sh
-gh secret set CLOUDFLARE_API_TOKEN      # the token from step 2
-gh secret set CLOUDFLARE_ACCOUNT_ID     # from step 1
-gh secret set GH_OAUTH_CLIENT_ID        # from step 4
-gh secret set GH_OAUTH_CLIENT_SECRET    # from step 4
-openssl rand -hex 16 | gh secret set SIGNUP_INVITE_CODE   # preview sign-up; keep a copy to hand to reviewers
+repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+gh api -X PUT "repos/$repo/environments/production" --input - <<'JSON'
+{ "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }
+JSON
+gh api -X POST "repos/$repo/environments/production/deployment-branch-policies" -f name=main -f type=branch
+gh api -X PUT "repos/$repo/environments/preview"
 ```
+
+To also approve each prod deploy by hand, add required reviewers. This PUT replaces the environment's settings, so it
+repeats the branch policy. Required reviewers need a public repository or a paid plan.
+
+```sh
+gh api -X PUT "repos/$repo/environments/production" --input - <<JSON
+{
+  "reviewers": [{ "type": "User", "id": $(gh api user -q .id) }],
+  "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true }
+}
+JSON
+```
+
+Then set the secrets on each environment:
+
+```sh
+gh secret set CLOUDFLARE_API_TOKEN  --env production   # prod's token from step 2
+gh secret set CLOUDFLARE_ACCOUNT_ID --env production   # prod's account from step 1
+gh secret set GH_OAUTH_CLIENT_ID    --env production   # from step 4
+gh secret set GH_OAUTH_CLIENT_SECRET --env production  # from step 4
+
+gh secret set CLOUDFLARE_API_TOKEN  --env preview      # the preview token from step 2
+gh secret set CLOUDFLARE_ACCOUNT_ID --env preview      # the preview account from step 1
+openssl rand -hex 16 | gh secret set SIGNUP_INVITE_CODE --env preview   # keep a copy to hand to reviewers
+```
+
+A job also inherits repository-level secrets, so a prod token left at repository level reaches the PR jobs. Run
+`gh secret list` and delete any repository-level copy of these, for example `gh secret delete CLOUDFLARE_API_TOKEN`.
 
 `SIGNUP_INVITE_CODE` guards sign-up on PR previews. Previews sign in with email and password and never verify an
 email, so the allow-list alone would let anyone who knows an allow-listed address register it first. With the code,
-sign-up needs both. The `pr` job fails early when the secret is missing; a preview never deploys without it.
+sign-up needs both. The `pr` job fails early when the secret is missing; a preview never deploys without it. The code
+is a secret shared among trusted reviewers, not a per-person credential (see
+[Signing up on a PR preview](#signing-up-on-a-pr-preview)).
 
 `GITHUB_TOKEN` is the workflow's own token; it posts the preview comment. Nothing to add.
 

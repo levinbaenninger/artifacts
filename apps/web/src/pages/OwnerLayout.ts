@@ -79,17 +79,20 @@ const OwnerLayoutNoDeps = Html.component({
         )
         .children(label)
 
+    const crashed = () =>
+      h.p.attr("role", "alert").class("text-destructive").children("This page failed to render. Reload to try again.")
     const page = () => {
       switch (route._tag) {
         case "Artifacts":
-          return ArtifactsPage(h, { key: AppRoute.printPath(route) })
+          return ArtifactsPage(h, { key: AppRoute.printPath(route), fallback: crashed })
         case "Artifact":
           return ArtifactPage(h, {
             key: AppRoute.printPath(route),
             props: { id: route.params.id, version: route.search.v },
+            fallback: crashed,
           })
         case "Keys":
-          return KeysPage(h, { key: AppRoute.printPath(route) })
+          return KeysPage(h, { key: AppRoute.printPath(route), fallback: crashed })
       }
     }
 

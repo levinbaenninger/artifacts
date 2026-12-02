@@ -34,6 +34,7 @@ import {
 } from "#ui/select"
 import { Badge, Card } from "#ui/surface"
 import { Switch, SwitchLabel } from "#ui/switch"
+import { cn } from "#lib/cn"
 import { formatBytes, formatRelative, kindLabel, shareUrl } from "#lib/present"
 import { ApiClient, orRequestFailed } from "../api/ApiClient.ts"
 import { CopyText, toast } from "../commands.ts"
@@ -190,6 +191,7 @@ const ArtifactPageNoDeps = Html.component({
     const versionPicker = (view: ArtifactView) => {
       const items = view.versions.map((v) => ({ value: String(v.version), label: `Version ${v.version}` }))
       return Select(h, {
+        key: "version",
         props: { open: model.versionPickerOpen, items, value: String(view.content.version) },
         onEmit: {
           RequestedOpen: () => ArtifactMessage.ToggledVersionPicker({ open: true }),
@@ -224,6 +226,7 @@ const ArtifactPageNoDeps = Html.component({
 
     const renameDialog = (title: string) =>
       Dialog(h, {
+        key: "rename",
         props: { open: model.dialog._tag === "Renaming" },
         onEmit: {
           RequestedOpen: () => ArtifactMessage.OpenedRename(),
@@ -263,6 +266,7 @@ const ArtifactPageNoDeps = Html.component({
 
     const deleteDialog = (title: string) =>
       Dialog(h, {
+        key: "delete",
         props: { open: model.dialog._tag === "ConfirmingDelete" },
         onEmit: {
           RequestedOpen: () => ArtifactMessage.OpenedDelete(),
@@ -373,7 +377,7 @@ const ArtifactPageNoDeps = Html.component({
               .children("Open ↗"),
           ),
         ),
-        h.div.class(waiting ? "opacity-60 transition-opacity" : "transition-opacity").children(
+        h.div.class(cn("flex h-[calc(100dvh-15rem)] transition-opacity", waiting && "opacity-60")).children(
           ContentFrame(h, {
             key: `${view.content.version}:${model.frameReloads}`,
             props: { initialUrl: view.content.url, title: artifact.title },

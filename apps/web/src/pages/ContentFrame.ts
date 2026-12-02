@@ -7,7 +7,7 @@ export const SANDBOX = "allow-scripts allow-popups allow-forms allow-modals"
 
 /**
  * The sandboxed artifact iframe. It loads `initialUrl` once and ignores later props, so a background refresh of the
- * signed link doesn't reload the artifact. Re-key it to load a new link.
+ * signed link doesn't reload the artifact. Re-key it to load a new link. Place it in a flex parent to fill it.
  */
 export const ContentFrame = Html.component({
   name: "ContentFrame",
@@ -20,5 +20,5 @@ export const ContentFrame = Html.component({
   view: (h, { url }) =>
     h.iframe
       .attrs({ src: url, sandbox: SANDBOX, title: h.props.title, referrerpolicy: "no-referrer" })
-      .class("block h-full min-h-[60dvh] w-full rounded-lg border bg-white"),
+      .class("block min-h-[60dvh] w-full flex-1 self-stretch rounded-lg border bg-white"),
 })

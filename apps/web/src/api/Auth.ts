@@ -10,10 +10,21 @@ export class ApiKeySummary extends Schema.Class<ApiKeySummary, { readonly brand:
   id: Schema.String,
   name: Schema.NullOr(Schema.String),
   start: Schema.NullOr(Schema.String),
-  createdAt: Schema.String,
+  /** Epoch millis. */
+  createdAt: Schema.Finite,
 }) {}
 
-const ApiKeyList = Schema.Struct({ apiKeys: Schema.Array(ApiKeySummary) })
+// better-fetch revives ISO date strings into `Date`s before we see the body.
+const ApiKeyList = Schema.Struct({
+  apiKeys: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.NullOr(Schema.String),
+      start: Schema.NullOr(Schema.String),
+      createdAt: Schema.Union([Schema.Date, Schema.String]),
+    }),
+  ),
+})
 const CreatedKey = Schema.Struct({ id: Schema.String, key: Schema.String })
 
 export interface Credentials {
@@ -69,7 +80,9 @@ export class Auth extends Context.Service<
       signOut: Effect.asVoid(call(() => client.signOut())),
       listApiKeys: call(() => client.apiKey.list()).pipe(
         Effect.flatMap(decode(ApiKeyList)),
-        Effect.map(({ apiKeys }) => apiKeys),
+        Effect.map(({ apiKeys }) =>
+          apiKeys.map((key) => new ApiKeySummary({ ...key, createdAt: new Date(key.createdAt).getTime() })),
+        ),
       ),
       createApiKey: (name) =>
         call(() => client.apiKey.create({ name })).pipe(

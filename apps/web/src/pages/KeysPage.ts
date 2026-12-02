@@ -183,7 +183,7 @@ const KeysPageNoDeps = Html.component({
                             .class("text-xs text-muted-foreground")
                             .children(
                               h.span.class("font-mono").children(`${key.start ?? "art_"}…`),
-                              ` · created ${formatRelative(Date.parse(key.createdAt), now)}`,
+                              ` · created ${formatRelative(key.createdAt, now)}`,
                             ),
                         ),
                       Button(h, {

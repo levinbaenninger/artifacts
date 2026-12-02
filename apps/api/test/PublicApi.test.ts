@@ -169,8 +169,8 @@ const sha256 = async (text: string) =>
 const notFound = (id: string) => ({ status: 404, body: { _tag: "ArtifactNotFound", id } })
 
 describe("public api over the model", () => {
-  it("create answers 201 with version 1, stores the bytes and signs a link to them", async () => {
-    const { call, objects } = world()
+  it("create answers 201 with version 1, stores the bytes and signs a link the content Worker serves uncached", async () => {
+    const { call, objects, fetchContent } = world()
     const created = await call("POST", "/artifacts", {
       as: "sam",
       body: { title: "Notes", kind: "html", content: html(1), source: "test" },
@@ -185,6 +185,10 @@ describe("public api over the model", () => {
     const claims = await ContentUrl.verify(SIGNING_KEY, content.url, Math.floor(Date.now() / 1000))
     expect(claims).toMatchObject({ artifactId: artifact.id, version: 1, kind: "html", sha256: digest })
     expect(content.url.startsWith(`${CONTENT_URL}/a/${artifact.id}/1?`)).toBe(true)
+    const served = await fetchContent(content.url)
+    expect(served.status).toBe(200)
+    expect(served.headers.get("cache-control")).toBe("private, no-store")
+    expect(await served.text()).toBe(html(1))
   })
 
   it("publish numbers versions from the artifact: concurrent publishes are contiguous, history is newest first", async () => {

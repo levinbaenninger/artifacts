@@ -312,7 +312,8 @@ served as stored; `markdown` is rendered with `marked` into a small styled page.
 `Content-Security-Policy: sandbox allow-scripts allow-popups allow-forms allow-modals` (each document gets an opaque
 origin, so artifacts cannot read each other's storage), `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer` (the signed URL must not leak to CDNs), `X-Robots-Tag: noindex`,
-`Cache-Control: private, max-age=<seconds left>`. It never sets a cookie. A deleted artifact's R2 tombstone (`artifacts/<id>/.deleted`, written before its bytes are swept and never
+`Cache-Control: private, no-store` (a delete takes effect at once: no browser reuses a response). It never sets a
+cookie. A deleted artifact's R2 tombstone (`artifacts/<id>/.deleted`, written before its bytes are swept and never
 removed) makes every content URL for it 404, even for bytes an in-flight publish stores again after the sweep. The web viewer embeds the URL in
 `<iframe sandbox="allow-scripts allow-popups allow-forms allow-modals">`.
 

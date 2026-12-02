@@ -104,9 +104,7 @@ const assertContentHeaders = (response: Response) => {
   assert.equal(response.headers.get("referrer-policy"), "no-referrer")
   assert.equal(response.headers.get("x-robots-tag"), "noindex")
   assert.match(response.headers.get("content-type") ?? "", /^text\/html/)
-  const maxAge = /^private, max-age=(\d+)$/.exec(response.headers.get("cache-control") ?? "")
-  assert.ok(maxAge, `cache-control: ${response.headers.get("cache-control")}`)
-  assert.ok(Number(maxAge[1]) > 0 && Number(maxAge[1]) <= ContentUrl.TTL_SECONDS, `max-age ${maxAge[1]}`)
+  assert.equal(response.headers.get("cache-control"), "private, no-store")
   assert.equal(response.headers.get("set-cookie"), null)
 }
 

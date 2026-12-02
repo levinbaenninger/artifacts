@@ -58,7 +58,8 @@ export default {
         ...baseHeaders,
         "Content-Security-Policy": SANDBOX,
         "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": `private, max-age=${claims.exp - now}`,
+        // A delete must take effect at once, so no browser may reuse a response.
+        "Cache-Control": "private, no-store",
       },
     })
   },

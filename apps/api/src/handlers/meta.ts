@@ -1,16 +1,22 @@
 import { Api, AppConfig } from "@artifacts/domain"
-import { env } from "cloudflare:workers"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
+import { RuntimeEnv } from "../RuntimeEnv.ts"
 import * as SignupPolicy from "../SignupPolicy.ts"
 
-export const MetaLive = HttpApiBuilder.group(Api, "meta", (handlers) =>
-  handlers.handle("config", () =>
-    Effect.succeed(
-      new AppConfig({
-        authMethods: [env.AUTH_MODE],
-        signUpOpen: SignupPolicy.isOpen(SignupPolicy.parse(env.SIGNUP_ALLOWED_EMAILS)),
+export const MetaLive = HttpApiBuilder.group(
+  Api,
+  "meta",
+  Effect.fn(function* (handlers) {
+    const env = yield* RuntimeEnv
+    return handlers.handle("config", () =>
+      Effect.sync(() => {
+        const { AUTH_MODE, SIGNUP_ALLOWED_EMAILS } = env()
+        return new AppConfig({
+          authMethods: [AUTH_MODE],
+          signUpOpen: SignupPolicy.isOpen(SignupPolicy.parse(SIGNUP_ALLOWED_EMAILS)),
+        })
       }),
-    ),
-  ),
+    )
+  }),
 )

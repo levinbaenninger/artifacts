@@ -313,12 +313,64 @@ await check("6 MiB of ASCII is 400 (schema length cap)", async () => {
   await json(response, 400)
 })
 
+let listed: any
+
+await check("a new artifact is first in GET /api/artifacts", async () => {
+  listed = (
+    await json(
+      await request("POST", "/api/artifacts", {
+        auth: key(),
+        body: { title: "Smoke list", kind: "markdown", content: markdown },
+      }),
+      201,
+    )
+  ).artifact
+  const list = await json(await request("GET", "/api/artifacts", { auth: key() }), 200)
+  assert.equal(list[0].id, listed.id)
+  assert.equal(list[0].title, "Smoke list")
+})
+
+await check("a rename and a visibility change show in GET /api/artifacts", async () => {
+  await json(
+    await request("PATCH", `/api/artifacts/${listed.id}`, {
+      auth: key(),
+      body: { title: "Smoke list, renamed", visibility: "link" },
+    }),
+    200,
+  )
+  const list = await json(await request("GET", "/api/artifacts", { auth: owner!.auth }), 200)
+  const row = list.find((a: any) => a.id === listed.id)
+  assert.ok(row, "renamed artifact missing from the list")
+  assert.equal(row.title, "Smoke list, renamed")
+  assert.equal(row.visibility, "link")
+})
+
+await check("a second user's GET /api/artifacts does not hold it", async () => {
+  const email = `smoke-${run}-other@example.com`
+  const response = await request("POST", "/api/auth/sign-in/email", { body: { email, password } })
+  await json(response, 200)
+  const list = await json(await request("GET", "/api/artifacts", { auth: sessionCookie(response) }), 200)
+  assert.equal(
+    list.some((a: any) => a.id === listed.id || a.id === html.artifact.id),
+    false,
+  )
+})
+
 await check("remove is 204 and the old content URL is 404", async () => {
   const before = await fetch(v2.content.url)
   assert.equal(before.status, 200)
   await json(await request("DELETE", `/api/artifacts/${html.artifact.id}`, { auth: key() }), 204)
   assert.equal((await fetch(v2.content.url)).status, 404)
   await json(await request("GET", `/api/artifacts/${html.artifact.id}`, { auth: key() }), 404)
+})
+
+await check("a removed artifact is gone from GET /api/artifacts", async () => {
+  const list = await json(await request("GET", "/api/artifacts", { auth: key() }), 200)
+  assert.equal(
+    list.some((a: any) => a.id === html.artifact.id),
+    false,
+  )
+  assert.ok(list.some((a: any) => a.id === listed.id))
 })
 
 await check("Origin https://evil.example on sign-in is 403", async () => {

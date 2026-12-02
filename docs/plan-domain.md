@@ -1,6 +1,6 @@
 # artifacts: redesign on `@alchemy.run/domain`
 
-Status: proposed, 2026-12-02. The user asked for "Alchemy (Cloudflare + Domain + Effect Clusters if it makes
+Status: built through D4, 2026-12-02; §13 lists what changed on the way. The user asked for "Alchemy (Cloudflare + Domain + Effect Clusters if it makes
 sense)"; Domain is the package `@alchemy.run/domain` (2.0.0-beta.87). This plan moves the write path and the read
 models of `apps/api` onto a domain model, following the package's `alchemy-domain` skill. The public HTTP contract,
 auth, R2, the content Worker and signed URLs do not change. It was spiked end to end under `alchemy dev` in
@@ -401,3 +401,28 @@ touch `apps/api` and `alchemy.run.ts`; land them after `ci/e2e-deploy`, or rebas
   its `version`, and an event's shape may only change compatibly.
 - **Orphaned bytes and deleted users.** A put whose create never commits lies under an id no sweep visits. Deleting
   a user no longer cascades to their artifacts; there is no account deletion today.
+
+## 13. As built
+
+Verified while building D2a to D4, under `alchemy dev` with an empty HOME and no Cloudflare env:
+
+- `Stack` and `AlchemyContext` resolve inside `apiProps` at plan time. workerd evaluates the props Effect again at
+  isolate init, where `Stack` exists and `AlchemyContext` does not (`Service not found: alchemy/Context`). So
+  `apiProps` reads `AlchemyContext` with `Effect.serviceOption`. The env the Worker serves is the planned one: a local
+  boot as stage `prod` served `github` mode with its secrets bound.
+- `main` comes from `ApiWorker.ts` (`import.meta.url` in `Resources.ts` names `Resources.ts`), so `apiProps` returns
+  every prop except `main`.
+- The drizzle form of the store SQL runs (`D1LibraryStore.ts`, `drizzle-orm/d1`).
+- drizzle-kit rebuilds `artifact` to drop the foreign key, and the rebuild copies rows. A second, custom drizzle-kit
+  migration (`drop_pre_model_rows`) deletes them, as §6 asks. Both apply on a fresh stage, and on a copy of the
+  init schema holding old rows with foreign keys enforced inside a transaction.
+- `hostArtifacts` provides `RuntimeEnv` to `Blobs.layer` (`Layer.provideMerge`); `Layer.mergeAll` as written in §6
+  leaves `Blobs.layer` without it.
+- The root `tsconfig.json` now includes the api sources through `alchemy.run.ts`, so it adds
+  `@cloudflare/workers-types`. Its `URL` clashes with Node's in `scripts/smoke.ts`, which has its own
+  `scripts/tsconfig.json`.
+- `apps/api/test/PublicApi.test.ts` puts a map behind `RuntimeEnv`'s `BUCKET` instead of a memory `Blobs`, so the
+  real `Blobs` and `R2BlobStore` run, and a bearer token names the user.
+
+Still not verified: `alchemy deploy` of the Durable Object classes and the backfill (needs an account); the
+`PRAGMA foreign_keys=OFF` line of the rebuild on remote D1; D5 and D6.

@@ -1,6 +1,6 @@
 # 0001. Scope of v1
 
-Date: 2026-12-02. Status: accepted.
+Date: 2026-12-02. Status: accepted. The first bullet is superseded by [0002](0002-domain-hosting.md).
 
 ## Context
 

@@ -1,7 +1,9 @@
 # artifacts: implementation plan
 
 Provider-neutral artifact host. Any agent publishes HTML or Markdown over HTTP with an API key; the owner views,
-versions and shares it. This plan replaces `docs/research/design-draft.md`. Evidence for every `S<n>` reference is in
+versions and shares it. This plan replaces `docs/research/design-draft.md`. The write path and the read models
+of `apps/api` have since moved onto a domain model: [plan-domain.md](plan-domain.md) supersedes §2 (the `apps/api` and
+`packages/domain` files), §5, §6 and the api Worker of §7, and each of those sections says so. Evidence for every `S<n>` reference is in
 [research/runtime-spike-evidence.md](research/runtime-spike-evidence.md); the spike ran the whole risky path in local workerd under `alchemy dev`.
 
 ## 1. Spike findings this plan relies on
@@ -10,7 +12,7 @@ versions and shares it. This plan replaces `docs/research/design-draft.md`. Evid
 |---|---|---|
 | S1 | `alchemy dev` runs with an empty HOME and no Cloudflare env. State is picked by mode: `AlchemyContext.dev ? Alchemy.localState() : Cloudflare.state()`. Deploy/plan without credentials fails naming `CLOUDFLARE_ACCOUNT_ID`. | run |
 | S2 | api learns the web origin from the forwarded request: Better Auth `baseURL: { allowedHosts, protocol }`. OAuth `redirect_uri` came out as the web origin. Every direct `auth.api.*` call must pass `headers`. | run (dev) |
-| S3 | `import { env } from "cloudflare:workers"` holds exactly the Worker's `env` props plus five `ALCHEMY_*` vars. `D1.Database({ migrations })` applies drizzle-kit 1.0 folders, tracked in `__alchemy_migrations`. New migrations apply on the next plan (restart), not on file save. | run |
+| S3 | (The api no longer imports it; see plan-domain.md §6.) `import { env } from "cloudflare:workers"` holds exactly the Worker's `env` props plus five `ALCHEMY_*` vars. `D1.Database({ migrations })` applies drizzle-kit 1.0 folders, tracked in `__alchemy_migrations`. New migrations apply on the next plan (restart), not on file save. | run |
 | S4 | `oAuthProxy` needs a secret shared between prod and every preview, and that secret can mint prod sessions. Not used. | source |
 | S5 | Cookie is `better-auth.session_token` on http and `__Secure-better-auth.session_token` on https; with a dynamic baseURL `protocol` must be explicit. One bearer scheme is enough: no header decodes to an empty credential. | run |
 | S6 | R2 put, then one `env.DB.batch` (INSERT…SELECT `latest_version + 1`, UPDATE…RETURNING) gave 5 concurrent publishes 5 distinct contiguous versions. `drizzle-orm/effect-d1` reads work. Content Worker served the object; bad or expired signature → 403. | run |
@@ -25,6 +27,8 @@ linux-x64, real GitHub OAuth, `effect/ui` at runtime, workspace imports inside a
 each start by proving their unverified item.
 
 ## 2. Repo layout
+
+> Superseded for `apps/api` and `packages/domain` by [plan-domain.md §3](plan-domain.md#3-layout).
 
 ```
 artifacts/
@@ -72,7 +76,8 @@ Internal packages export source: `"exports": { ".": "./src/index.ts" }`, consume
 | CI | `voidzero-dev/setup-vp@v1.22.0`, `actions/checkout@v5`, Node 24 |
 
 Not used: `@alchemy.run/drizzle` (pins drizzle rc.5), `@alchemy.run/better-auth` (own database and config),
-React, `oAuthProxy`, Effect Cluster, MCP.
+React, `oAuthProxy`, Effect Cluster ([ADR 0002](adr/0002-domain-hosting.md)), MCP, and `@effect/sql-d1` (since
+plan-domain.md). `@alchemy.run/domain` 2.0.0-beta.87 moves with the other `@alchemy.run/*` pins.
 
 ## 4. Frozen contract: `packages/domain/src/Api.ts`
 
@@ -205,6 +210,9 @@ routes from the SPA, not through this contract.
 
 ## 5. Access policy: `packages/domain/src/Policy.ts`
 
+> Superseded: `Policy.ts` is deleted. The `Artifact` aggregate's `decide` and each view's `validate` decide access,
+> with the same answer: anything the caller may not see is `ArtifactNotFound` (plan-domain.md §4).
+
 ```ts
 import type { Artifact, UserId } from "./Api.ts"
 
@@ -222,6 +230,10 @@ export const canEdit = (a: Subject, v: Viewer): boolean => isOwner(a, v)
 always `ArtifactNotFound`, so the API never reveals that an id exists. Unit test: the full 2×2×2 truth table.
 
 ## 6. Storage
+
+> Superseded in part. `artifact_version` is gone, and `artifact` is the `Library` projection's table (with
+> `last_seq`, without the foreign key to `user`). "R2 first, then one batch" is now R2 first, then one command; the
+> aggregate numbers versions, so S6 no longer applies. The R2 key and the signed URL below are unchanged.
 
 ### Drizzle schema: `apps/api/src/db/schema.ts`
 
@@ -304,6 +316,10 @@ origin, so artifacts cannot read each other's storage), `X-Content-Type-Options:
 `<iframe sandbox="allow-scripts allow-popups allow-forms allow-modals">`.
 
 ## 7. Infra: `alchemy.run.ts` and per-stage config
+
+> Superseded for the api Worker: it is a class (`apps/api/src/ApiWorker.ts`) with its resources and `env` in
+> `apps/api/src/Resources.ts`, and the stack registers `DomainCloudflare.providers()` (plan-domain.md §7). The
+> per-stage table below still holds.
 
 ```ts
 const state = Layer.unwrap(Effect.map(Alchemy.AlchemyContext, (c) => (c.dev ? Alchemy.localState() : Cloudflare.state()))) // S1
@@ -431,7 +447,8 @@ Each unit is done only when its checks pass as written. A check that cannot be r
   for a private artifact; after `visibility: "link"` an anonymous `share.get` is 200 and carries no `ownerId`;
   6 MiB of UTF-8 content (3 Mi two-byte characters, under the schema's UTF-16 length cap) → 413, while 6 MiB of
   ASCII → 400 from the schema; `remove` → 204 and the old content URL → 404; `Origin: https://evil.example` on sign-in → 403.
-- Unit tests for `Publisher` SQL against the dev D1 are part of smoke; no mocked D1.
+- Unit tests for `Publisher` SQL against the dev D1 are part of smoke; no mocked D1. (Since plan-domain.md: the
+  model has stories, and `apps/api/test/PublicApi.test.ts` runs the public handlers over it in memory.)
 
 **U2. Web (worktree B, parallel with U1).** First step: an `effect/ui` component mounts and renders inside
 `Website.Vite` dev (unverified at runtime); if it cannot, stop and report before building pages. Routes: `/sign-in`

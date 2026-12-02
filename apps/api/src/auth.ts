@@ -1,7 +1,7 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2"
 import { betterAuth } from "better-auth"
 import { APIError } from "better-auth/api"
-import { env } from "cloudflare:workers"
+import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/d1"
 import { authPlugins } from "./authPlugins.ts"
 import { authTables, relations } from "./db/schema.ts"
@@ -38,4 +38,35 @@ const make = (e: Cloudflare.Env) => {
 export type Auth = ReturnType<typeof make>
 let cached: Auth | undefined
 /** Built on first use inside a request, once per isolate. Every direct `auth.api.*` call must pass `headers`. [S2] */
-export const getAuth = (): Auth => (cached ??= make(env))
+export const getAuth = (env: Cloudflare.Env): Auth => (cached ??= make(env))
+
+export interface User {
+  readonly id: string
+  readonly email: string
+  readonly name: string
+  readonly via: "session" | "apiKey"
+}
+
+/**
+ * Who sent `headers`, or why nobody: `Bearer art_…` is an API key; anything else (cookie, session bearer, nothing)
+ * goes to getSession with the headers. [S5]
+ */
+export const userOf = async (env: Cloudflare.Env, headers: Headers): Promise<User | string> => {
+  const auth = getAuth(env)
+  const token = /^Bearer (.+)$/i.exec(headers.get("authorization") ?? "")?.[1] ?? ""
+  if (!token.startsWith("art_")) {
+    const session = await auth.api.getSession({ headers })
+    if (!session) return "no session"
+    const { id, email, name } = session.user
+    return { id, email, name, via: "session" }
+  }
+  const result = await auth.api.verifyApiKey({ body: { key: token }, headers })
+  if (!result.valid || !result.key) return `invalid api key: ${result.error?.code ?? "unknown"}`
+  const { user } = authTables
+  const owner = await drizzle(env.DB)
+    .select({ id: user.id, email: user.email, name: user.name })
+    .from(user)
+    .where(eq(user.id, result.key.referenceId))
+    .get()
+  return owner ? { ...owner, via: "apiKey" } : "invalid api key: no user"
+}

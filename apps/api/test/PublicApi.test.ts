@@ -3,6 +3,8 @@
 // and the library lives in memory.
 import * as Domain from "@alchemy.run/domain"
 import { Api, ArtifactId, Authentication, ContentUrl, CurrentUser, Unauthorized, UserId } from "@artifacts/domain"
+import { ArtifactNotFound } from "@artifacts/domain/Artifact/ArtifactNotFound.rejection"
+import { SharedArtifact, SharedArtifactLive } from "@artifacts/domain/Artifact/SharedArtifact.view"
 import { Artifacts, ArtifactsHandlers } from "@artifacts/domain/Artifacts.model"
 import { LibraryStore, MemoryLibraryStore } from "@artifacts/domain/Library/LibraryStore"
 import { Effect, Layer, Redacted } from "effect"
@@ -80,7 +82,21 @@ const LibraryMidCreate = Layer.effect(
   ),
 ).pipe(Layer.provide(MemoryLibraryStore))
 
-const world = (library: Layer.Layer<LibraryStore> = MemoryLibraryStore) => {
+/** The share view as a reader meets it when the owner revokes the link between its `get` and its `list`. */
+const SharedArtifactRevokedMidRead = SharedArtifact.toLayer(
+  Effect.succeed(
+    Effect.fn(function* (request, shared) {
+      if (request.mode === "list" || shared?.visibility !== "link") {
+        return yield* new ArtifactNotFound({ id: request.key.id })
+      }
+    }),
+  ),
+)
+
+const world = (
+  options: { readonly library?: Layer.Layer<LibraryStore>; readonly sharedArtifact?: typeof SharedArtifactLive } = {},
+) => {
+  const { library = MemoryLibraryStore, sharedArtifact = SharedArtifactLive } = options
   const objects = new Map<string, Uint8Array>()
   let nextPut: (() => Promise<void>) | undefined
   const beforePut = () => {
@@ -96,7 +112,7 @@ const world = (library: Layer.Layer<LibraryStore> = MemoryLibraryStore) => {
     SIGNUP_ALLOWED_EMAILS: "*",
   } as unknown as Cloudflare.Env
   const runtimeEnv = Layer.succeed(RuntimeEnv, () => env)
-  const hosted = Artifacts.layer(ArtifactsHandlers).pipe(
+  const hosted = Artifacts.layer(Layer.merge(ArtifactsHandlers, sharedArtifact)).pipe(
     Layer.provide(Layer.mergeAll(library, R2BlobStore, Domain.InMemory)),
     Layer.provideMerge(Blobs.layer),
     Layer.provideMerge(runtimeEnv),
@@ -212,6 +228,17 @@ describe("public api over the model", () => {
     expect(await call("GET", `/share/${id}`)).toEqual(notFound(id))
   })
 
+  it("a link revoked while the share page reads it is 404, not 500", async () => {
+    const { call } = world({ sharedArtifact: SharedArtifactRevokedMidRead })
+    const { id } = (
+      await call("POST", "/artifacts", {
+        as: "sam",
+        body: { title: "A", kind: "html", content: html(1), visibility: "link" },
+      })
+    ).body.artifact
+    expect(await call("GET", `/share/${id}`)).toEqual(notFound(id))
+  })
+
   it("the list holds the caller's own artifacts, newest first, and follows every write", async () => {
     const { call } = world()
     const create = async (as: string, title: string) =>
@@ -234,7 +261,7 @@ describe("public api over the model", () => {
   })
 
   it("an artifact still being created is not listed", async () => {
-    const { call } = world(LibraryMidCreate)
+    const { call } = world({ library: LibraryMidCreate })
     const { id } = (
       await call("POST", "/artifacts", { as: "sam", body: { title: "A", kind: "html", content: html(1) } })
     ).body.artifact

@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { contentLink } from "../Blobs.ts"
 import { RuntimeEnv } from "../RuntimeEnv.ts"
+import { refused } from "./refused.ts"
 
 export const ShareLive = HttpApiBuilder.group(
   Http.Api,
@@ -14,13 +15,12 @@ export const ShareLive = HttpApiBuilder.group(
       "get",
       Effect.fn(function* ({ params: { id }, query }) {
         const anyone = yield* ShareApi.clientInProcess
-        const shared = yield* anyone.SharedArtifact.get(id).pipe(
-          Effect.catch((error) => (error._tag === "ArtifactNotFound" ? Effect.succeed(null) : Effect.die(error))),
-        )
+        const shared = yield* anyone.SharedArtifact.get(id).pipe(refused(id))
         // Version 0: the view has applied `ArtifactCreated` but not yet `VersionPublished`.
         if (shared === null || shared.latestVersion === 0) return yield* new Http.ArtifactNotFound({ id })
         const version = query.version ?? Http.Version.make(shared.latestVersion)
-        const page = yield* anyone.SharedArtifact.list(id, { where: { version }, take: 1 }).pipe(Effect.orDie)
+        // Each read is judged on its own, so the owner can revoke the link between the two.
+        const page = yield* anyone.SharedArtifact.list(id, { where: { version }, take: 1 }).pipe(refused(id))
         const found = page.entries[0]?.event
         if (found === undefined) return yield* new Http.VersionNotFound({ id, version })
         const { title, kind, updatedAt } = shared

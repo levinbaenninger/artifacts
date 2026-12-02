@@ -8,6 +8,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { Blobs, contentLink, encode, newArtifactId } from "../Blobs.ts"
 import { RuntimeEnv } from "../RuntimeEnv.ts"
 import { actingAs } from "../Session.ts"
+import { refused } from "./refused.ts"
 
 type Owner = Effect.Success<typeof OwnerApi.clientInProcess>
 type Receipt = { readonly stream: string; readonly version: number }
@@ -17,14 +18,6 @@ type HistoryPage = Effect.Success<ReturnType<Owner["ArtifactDetail"]["list"]>>
 const owner = Effect.flatMap(Http.CurrentUser, (user) =>
   OwnerApi.clientInProcess.pipe(Effect.provide(actingAs(user.id))),
 )
-
-/** The model refuses with one answer, `ArtifactNotFound`, which is the contract's 404. Anything else is a defect. */
-const refused =
-  (id: Http.ArtifactId) =>
-  <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.catch(effect, (error) =>
-      error._tag === "ArtifactNotFound" ? Effect.fail(new Http.ArtifactNotFound({ id })) : Effect.die(error),
-    )
 
 export const ArtifactsLive = HttpApiBuilder.group(
   Http.Api,

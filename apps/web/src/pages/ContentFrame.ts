@@ -1,0 +1,24 @@
+import { Schema } from "effect"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+
+/** The attributes plan §6 fixes for embedded artifacts: scripts run, but in an opaque origin. */
+export const SANDBOX = "allow-scripts allow-popups allow-forms allow-modals"
+
+/**
+ * The sandboxed artifact iframe. It loads `initialUrl` once and ignores later props, so a background refresh of the
+ * signed link doesn't reload the artifact. Re-key it to load a new link.
+ */
+export const ContentFrame = Html.component({
+  name: "ContentFrame",
+  props: Schema.Struct({ initialUrl: Schema.String, title: Schema.String }),
+  model: Schema.Struct({ url: Schema.String }),
+  message: UiSchema.TaggedEnum({}),
+}).make({
+  init: ($) => ({ url: $.props.initialUrl }),
+  update: {},
+  view: (h, { url }) =>
+    h.iframe
+      .attrs({ src: url, sandbox: SANDBOX, title: h.props.title, referrerpolicy: "no-referrer" })
+      .class("block h-full min-h-[60dvh] w-full rounded-lg border bg-white"),
+})

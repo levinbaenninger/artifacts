@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import * as DomainCloudflare from "@alchemy.run/domain/Cloudflare"
 import * as GitHub from "@alchemy.run/github"
 import * as Alchemy from "alchemy"
 import * as Output from "alchemy/Output"
@@ -14,7 +15,7 @@ const state = Layer.unwrap(
 
 export default Alchemy.Stack(
   "artifacts",
-  { providers: Layer.mergeAll(Cloudflare.providers(), GitHub.providers()), state },
+  { providers: Layer.mergeAll(Cloudflare.providers(), GitHub.providers(), DomainCloudflare.providers()), state },
   Effect.gen(function* () {
     const { stage } = yield* Stack
     const content = yield* Content

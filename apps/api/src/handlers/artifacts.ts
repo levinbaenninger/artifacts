@@ -1,42 +1,158 @@
-import { Api, CurrentUser } from "@artifacts/domain"
-import { Effect } from "effect"
+import * as Http from "@artifacts/domain"
+import type { ArtifactHead } from "@artifacts/domain/Artifact/ArtifactDetail.view"
+import { BlobSweep } from "@artifacts/domain/Library/BlobSweep.projection"
+import { Library } from "@artifacts/domain/Library/Library.projection"
+import { OwnerApi } from "@artifacts/domain/OwnerApi.api"
+import { DateTime, Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
-import { Artifacts } from "../Artifacts.ts"
-import { Publisher } from "../Publisher.ts"
+import { Blobs, contentLink, encode, newArtifactId } from "../Blobs.ts"
+import { RuntimeEnv } from "../RuntimeEnv.ts"
+import { actingAs } from "../Session.ts"
+
+type Owner = Effect.Success<typeof OwnerApi.clientInProcess>
+type Receipt = { readonly stream: string; readonly version: number }
+type HistoryPage = Effect.Success<ReturnType<Owner["ArtifactDetail"]["list"]>>
+
+/** The model for the user the HttpApi authenticated, for one request (inside `Effect.scoped`). */
+const owner = Effect.flatMap(Http.CurrentUser, (user) =>
+  OwnerApi.clientInProcess.pipe(Effect.provide(actingAs(user.id))),
+)
+
+/** The model refuses with one answer, `ArtifactNotFound`, which is the contract's 404. Anything else is a defect. */
+const refused =
+  (id: Http.ArtifactId) =>
+  <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.catch(effect, (error) =>
+      error._tag === "ArtifactNotFound" ? Effect.fail(new Http.ArtifactNotFound({ id })) : Effect.die(error),
+    )
 
 export const ArtifactsLive = HttpApiBuilder.group(
-  Api,
+  Http.Api,
   "artifacts",
   Effect.fn(function* (handlers) {
-    const artifacts = yield* Artifacts
-    const publisher = yield* Publisher
+    const env = yield* RuntimeEnv
+    const blobs = yield* Blobs
+
+    /** The head, or 404; it authorizes a write before a byte is stored. */
+    const headOf = (domain: Owner, id: Http.ArtifactId, atLeast?: Receipt) =>
+      domain.ArtifactDetail.get(id, atLeast ? { atLeast } : {}).pipe(
+        refused(id),
+        Effect.filterOrFail(
+          (head): head is ArtifactHead => head !== null,
+          () => new Http.ArtifactNotFound({ id }),
+        ),
+      )
+
+    /** Every version, newest first, from the view's own log of `VersionPublished`. */
+    const versionsOf = Effect.fn("versionsOf")(function* (domain: Owner, id: Http.ArtifactId) {
+      const versions: Array<Http.ArtifactVersion> = []
+      let after: number | null = null
+      do {
+        const page: HistoryPage = yield* domain.ArtifactDetail.list(id, {
+          where: { _tag: "VersionPublished" },
+          order: "desc",
+          take: 200,
+          ...(after === null ? {} : { after }),
+        }).pipe(refused(id))
+        for (const { event, envelope } of page.entries) {
+          if (event._tag !== "VersionPublished") continue
+          const { version, sha256, sizeBytes, source } = event
+          versions.push(
+            new Http.ArtifactVersion({
+              version,
+              sha256,
+              sizeBytes,
+              source,
+              createdAt: DateTime.toEpochMillis(envelope.at),
+            }),
+          )
+        }
+        after = page.cursor
+      } while (after !== null)
+      return versions
+    })
+
+    /** What the owner sees: the head, the history, and a signed link to `version` (default: the latest). */
+    const ownerView = Effect.fn("ownerView")(function* (
+      domain: Owner,
+      id: Http.ArtifactId,
+      options: { readonly version?: Http.Version | undefined; readonly atLeast?: Receipt } = {},
+    ) {
+      const head = yield* headOf(domain, id, options.atLeast)
+      const versions = yield* versionsOf(domain, id)
+      const version = options.version ?? Http.Version.make(head.latestVersion)
+      const picked = versions.find((v) => v.version === version)
+      if (picked === undefined) return yield* new Http.VersionNotFound({ id, version })
+      const artifact = new Http.Artifact({ id, ...head, latestVersion: Http.Version.make(head.latestVersion) })
+      const content = yield* contentLink(env(), { artifactId: id, version, kind: head.kind, sha256: picked.sha256 })
+      return new Http.ArtifactView({ artifact, versions, content })
+    })
+
     return handlers.handleAll({
-      list: () => Effect.flatMap(CurrentUser, (user) => artifacts.list(user.id)),
+      list: Effect.fn(function* () {
+        const domain = yield* owner
+        const page = yield* domain.MyArtifacts({}, { take: 200 }).pipe(Effect.orDie)
+        return page.entries.map(
+          (row) => new Http.Artifact({ ...row, latestVersion: Http.Version.make(row.latestVersion) }),
+        )
+      }, Effect.scoped),
       create: Effect.fn(function* ({ payload }) {
-        const user = yield* CurrentUser
-        const id = yield* publisher.create(user.id, payload)
-        return yield* artifacts.ownerView(user.id, id).pipe(Effect.orDie)
-      }),
+        const bytes = yield* encode(payload.content)
+        const domain = yield* owner
+        const id = newArtifactId()
+        const blob = yield* blobs.put(id, payload.kind, bytes)
+        const receipt = yield* domain
+          .CreateArtifact(id, {
+            ...blob,
+            title: payload.title,
+            kind: payload.kind,
+            visibility: payload.visibility ?? "private",
+            source: payload.source ?? null,
+          })
+          .pipe(Effect.orDie)
+        // The list holds it before we answer.
+        yield* Library.caughtUp(receipt).pipe(Effect.orDie)
+        return yield* ownerView(domain, id, { atLeast: receipt }).pipe(Effect.orDie)
+      }, Effect.scoped),
       get: Effect.fn(function* ({ params, query }) {
-        const user = yield* CurrentUser
-        return yield* artifacts.ownerView(user.id, params.id, query.version)
-      }),
-      publishVersion: Effect.fn(function* ({ params, payload }) {
-        const user = yield* CurrentUser
-        const version = yield* publisher.publishVersion(user.id, params.id, payload)
-        return yield* artifacts
-          .ownerView(user.id, params.id, version)
-          .pipe(Effect.catchTag("VersionNotFound", Effect.die))
-      }),
-      update: Effect.fn(function* ({ params, payload }) {
-        const user = yield* CurrentUser
-        yield* publisher.update(user.id, params.id, payload)
-        return yield* artifacts.ownerView(user.id, params.id).pipe(Effect.catchTag("VersionNotFound", Effect.die))
-      }),
-      remove: Effect.fn(function* ({ params }) {
-        const user = yield* CurrentUser
-        yield* publisher.remove(user.id, params.id)
-      }),
+        return yield* ownerView(yield* owner, params.id, { version: query.version })
+      }, Effect.scoped),
+      publishVersion: Effect.fn(function* ({ params: { id }, payload }) {
+        const bytes = yield* encode(payload.content)
+        const domain = yield* owner
+        // Only the owner may write under this artifact's prefix.
+        const head = yield* headOf(domain, id)
+        const blob = yield* blobs.put(id, head.kind, bytes)
+        const receipt = yield* domain
+          .PublishVersion(id, { ...blob, source: payload.source ?? null, title: payload.title ?? null })
+          .pipe(refused(id))
+        yield* Library.caughtUp(receipt).pipe(Effect.orDie)
+        return yield* ownerView(domain, id, { version: receipt.reply.version, atLeast: receipt }).pipe(
+          Effect.catchTag("VersionNotFound", Effect.die),
+        )
+      }, Effect.scoped),
+      update: Effect.fn(function* ({ params: { id }, payload }) {
+        const domain = yield* owner
+        let last: Receipt | undefined
+        if (payload.title !== undefined) {
+          last = yield* domain.RenameArtifact(id, { title: payload.title }).pipe(refused(id))
+        }
+        if (payload.visibility !== undefined) {
+          last = yield* domain.ChangeVisibility(id, { visibility: payload.visibility }).pipe(refused(id))
+        }
+        if (last !== undefined) yield* Library.caughtUp(last).pipe(Effect.orDie)
+        return yield* ownerView(domain, id, last ? { atLeast: last } : {}).pipe(
+          Effect.catchTag("VersionNotFound", Effect.die),
+        )
+      }, Effect.scoped),
+      remove: Effect.fn(function* ({ params: { id } }) {
+        const domain = yield* owner
+        const receipt = yield* domain.DeleteArtifact(id).pipe(refused(id))
+        // 204 means gone everywhere: the bytes, the list row and the owner's view.
+        yield* BlobSweep.caughtUp(receipt).pipe(Effect.orDie)
+        yield* Library.caughtUp(receipt).pipe(Effect.orDie)
+        yield* domain.ArtifactDetail.get(id, { atLeast: receipt }).pipe(Effect.ignore)
+      }, Effect.scoped),
     })
   }),
 )

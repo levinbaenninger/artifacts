@@ -1,13 +1,37 @@
-import { Api } from "@artifacts/domain"
+import * as Http from "@artifacts/domain"
+import { ShareApi } from "@artifacts/domain/ShareApi.api"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
-import { Artifacts } from "../Artifacts.ts"
+import { contentLink } from "../Blobs.ts"
+import { RuntimeEnv } from "../RuntimeEnv.ts"
 
 export const ShareLive = HttpApiBuilder.group(
-  Api,
+  Http.Api,
   "share",
   Effect.fn(function* (handlers) {
-    const artifacts = yield* Artifacts
-    return handlers.handle("get", ({ params, query }) => artifacts.shareView(params.id, query.version))
+    const env = yield* RuntimeEnv
+    return handlers.handle(
+      "get",
+      Effect.fn(function* ({ params: { id }, query }) {
+        const anyone = yield* ShareApi.clientInProcess
+        const shared = yield* anyone.SharedArtifact.get(id).pipe(
+          Effect.catch((error) => (error._tag === "ArtifactNotFound" ? Effect.succeed(null) : Effect.die(error))),
+        )
+        if (shared === null) return yield* new Http.ArtifactNotFound({ id })
+        const version = query.version ?? Http.Version.make(shared.latestVersion)
+        const page = yield* anyone.SharedArtifact.list(id, { where: { version }, take: 1 }).pipe(Effect.orDie)
+        const found = page.entries[0]?.event
+        if (found === undefined) return yield* new Http.VersionNotFound({ id, version })
+        const { title, kind, updatedAt } = shared
+        return new Http.ShareView({
+          id,
+          title,
+          kind,
+          latestVersion: Http.Version.make(shared.latestVersion),
+          updatedAt,
+          content: yield* contentLink(env(), { artifactId: id, version, kind, sha256: found.sha256 }),
+        })
+      }, Effect.scoped),
+    )
   }),
 )

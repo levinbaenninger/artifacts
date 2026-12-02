@@ -254,7 +254,9 @@ export const { authRelations, ...authTables } = authSchema // user, session, acc
 export const relations = { ...defineRelations({ artifact, artifactVersion, ...authTables }), ...authRelations }
 ```
 
-One D1 database holds the auth and app tables; drizzle-kit is the only migration author. Better Auth uses
+One D1 database holds the auth and app tables; drizzle-kit is the only migration author. `drizzle.config.ts` lists
+both `schema.ts` and `auth-schema.ts`: drizzle-kit only picks up top-level table exports, and the destructured
+`authTables` above hides the auth tables (with `schema.ts` alone the init migration had no `user` table). Better Auth uses
 `drizzle-orm/d1` + `@better-auth/drizzle-adapter/relations-v2` with `schema: authTables`; app reads use
 `drizzle-orm/effect-d1` (both ran in the spike, S6).
 
@@ -359,7 +361,9 @@ typecheck against beta.87 and effect 4.2.
 
 Better Auth config in `apps/api/src/auth.ts`: `baseURL: { allowedHosts: AUTH_ALLOWED_HOSTS.split(","), protocol:
 AUTH_PROTOCOL }`; `emailAndPassword.enabled` and `socialProviders.github` by `AUTH_MODE`; a
-`databaseHooks.user.create.before` hook enforcing `SIGNUP_ALLOWED_EMAILS` (return `false` to reject; signature read from the 1.7.29 types, not run);
+`databaseHooks.user.create.before` hook enforcing `SIGNUP_ALLOWED_EMAILS` (`*` is open, a comma-separated list admits
+those emails, empty is closed). It throws `APIError("FORBIDDEN", { code: "SIGNUP_CLOSED" })`: returning `false` works
+but surfaces as a generic `400 FAILED_TO_CREATE_USER`. Both ran under `alchemy dev` (U1);
 `plugins: [bearer(), apiKey({ defaultPrefix: "art_", rateLimit: { enabled: true, timeWindow: 60_000, maxRequests:
 120 } })]` (S7). The middleware passes request headers to both `getSession` and `verifyApiKey` (S2).
 

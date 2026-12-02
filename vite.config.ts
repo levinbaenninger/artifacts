@@ -2,7 +2,11 @@ import { recommended } from "@effect/tsgo/oxlint-presets"
 import { defineConfig } from "vite-plus"
 
 export default defineConfig({
-  fmt: { semi: false, printWidth: 120, ignorePatterns: ["spikes/**", "docs/**", "pnpm-lock.yaml"] },
+  fmt: {
+    semi: false,
+    printWidth: 120,
+    ignorePatterns: ["spikes/**", "docs/**", "pnpm-lock.yaml", "apps/api/migrations/**"],
+  },
   lint: {
     extends: [recommended],
     ignorePatterns: ["spikes/**"],

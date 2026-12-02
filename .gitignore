@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.alchemy/
+.wrangler/
+.vite/
+spikes/
+.DS_Store
+*.log
+.vite-hooks/_/

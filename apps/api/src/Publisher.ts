@@ -136,6 +136,7 @@ export class Publisher extends Context.Service<
           return yield* commit(owner, id, blob, { source: input.source, title: input.title, now })
         }),
         update: Effect.fn("Publisher.update")(function* (owner, id, patch) {
+          yield* artifacts.owned(owner, id)
           const now = yield* Clock.currentTimeMillis
           const rows = yield* db
             .update(artifact)
@@ -143,9 +144,11 @@ export class Publisher extends Context.Service<
             .where(and(eq(artifact.id, id), eq(artifact.ownerId, owner)))
             .returning({ id: artifact.id })
             .pipe(Effect.orDie)
+          // The owner_id guard repeats the policy check; no row back means it was deleted in between.
           if (rows.length === 0) return yield* new ArtifactNotFound({ id })
         }),
         remove: Effect.fn("Publisher.remove")(function* (owner, id) {
+          yield* artifacts.owned(owner, id)
           // Versions go with the row (ON DELETE CASCADE); the objects go after, by prefix.
           const rows = yield* db
             .delete(artifact)

@@ -19,15 +19,18 @@ import { RuntimeEnv } from "../src/RuntimeEnv.ts"
 const SIGNING_KEY = "test-signing-key"
 const CONTENT_URL = "http://content.test"
 
-/** R2, as the api uses it: put, list by prefix, delete. */
-const memoryBucket = (objects: Map<string, Uint8Array>) =>
+/** R2, as the api uses it: put, list by prefix, delete. `beforePut` runs ahead of each put, to force an interleaving. */
+const memoryBucket = (objects: Map<string, Uint8Array>, beforePut: () => Promise<void>) =>
   ({
-    put: async (key: string, bytes: Uint8Array) => void objects.set(key, bytes),
+    put: async (key: string, bytes: Uint8Array) => {
+      await beforePut()
+      objects.set(key, bytes)
+    },
     list: async ({ prefix }: { prefix: string }) => ({
       objects: [...objects.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })),
       truncated: false,
     }),
-    delete: async (keys: ReadonlyArray<string>) => keys.forEach((key) => objects.delete(key)),
+    delete: async (keys: string | ReadonlyArray<string>) => [keys].flat().forEach((key) => objects.delete(key)),
   }) as unknown as R2Bucket
 
 /** `Bearer <name>` is the user `<name>`; no bearer is 401. */
@@ -79,8 +82,14 @@ const LibraryMidCreate = Layer.effect(
 
 const world = (library: Layer.Layer<LibraryStore> = MemoryLibraryStore) => {
   const objects = new Map<string, Uint8Array>()
+  let nextPut: (() => Promise<void>) | undefined
+  const beforePut = () => {
+    const hook = nextPut
+    nextPut = undefined
+    return hook?.() ?? Promise.resolve()
+  }
   const env = {
-    BUCKET: memoryBucket(objects),
+    BUCKET: memoryBucket(objects, beforePut),
     CONTENT_SIGNING_KEY: SIGNING_KEY,
     CONTENT_URL,
     AUTH_MODE: "password",
@@ -109,7 +118,11 @@ const world = (library: Layer.Layer<LibraryStore> = MemoryLibraryStore) => {
     const text = await response.text()
     return { status: response.status, body: text === "" ? undefined : JSON.parse(text) }
   }
-  return { objects, call }
+  /** Runs `hook` once, before the next R2 put lands. */
+  const beforeNextPut = (hook: () => Promise<void>) => {
+    nextPut = hook
+  }
+  return { objects, call, beforeNextPut }
 }
 
 const html = (n: number) => `<!doctype html><h1>version ${n}</h1>`
@@ -241,6 +254,22 @@ describe("public api over the model", () => {
     expect(objects.size).toBe(0)
     expect(await call("GET", `/artifacts/${id}`, { as: "sam" })).toEqual(notFound(id))
     expect(await call("DELETE", `/artifacts/${id}`, { as: "sam" })).toEqual(notFound(id))
+  })
+
+  it("a publish that loses to a delete leaves no bytes behind", async () => {
+    const { call, objects, beforeNextPut } = world()
+    const { id } = (
+      await call("POST", "/artifacts", { as: "sam", body: { title: "A", kind: "html", content: html(1) } })
+    ).body.artifact
+    // The publish has passed the owner check; the delete and its sweep finish before its bytes land.
+    let removed: unknown
+    beforeNextPut(async () => {
+      removed = await call("DELETE", `/artifacts/${id}`, { as: "sam" })
+    })
+    const published = await call("POST", `/artifacts/${id}/versions`, { as: "sam", body: { content: html(2) } })
+    expect(removed).toEqual({ status: 204, body: undefined })
+    expect(published).toEqual(notFound(id))
+    expect([...objects.keys()]).toEqual([])
   })
 
   it("content over 5 MiB of UTF-8 is 413 before anything is stored; over the length cap it is 400", async () => {

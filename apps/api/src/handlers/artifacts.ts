@@ -127,9 +127,13 @@ export const ArtifactsLive = HttpApiBuilder.group(
         // Only the owner may write under this artifact's prefix.
         const head = yield* headOf(domain, id)
         const blob = yield* blobs.put(id, head.kind, bytes)
+        // The owner check passed, so a refusal now means a delete won the race, and its sweep may already have run.
         const receipt = yield* domain
           .PublishVersion(id, { ...blob, source: payload.source ?? null, title: payload.title ?? null })
-          .pipe(refused(id))
+          .pipe(
+            refused(id),
+            Effect.tapErrorTag("ArtifactNotFound", () => blobs.remove(id, blob.sha256)),
+          )
         yield* Library.caughtUp(receipt).pipe(Effect.orDie)
         return yield* ownerView(domain, id, { version: receipt.reply.version, atLeast: receipt }).pipe(
           Effect.catchTag("VersionNotFound", Effect.die),

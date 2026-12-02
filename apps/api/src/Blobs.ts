@@ -44,6 +44,8 @@ export class Blobs extends Context.Service<
       kind: Kind,
       bytes: Uint8Array,
     ) => Effect.Effect<{ readonly sha256: Sha256; readonly sizeBytes: number }>
+    /** Takes back a put whose command the model refused. */
+    readonly remove: (id: Http.ArtifactId, sha256: Sha256) => Effect.Effect<void>
   }
 >()("artifacts/Blobs") {
   static readonly layer = Layer.effect(
@@ -57,6 +59,7 @@ export class Blobs extends Context.Service<
           )
           return { sha256, sizeBytes: bytes.byteLength }
         }),
+        remove: (id, sha256) => Effect.promise(() => env().BUCKET.delete(objectKey(id, sha256))),
       }),
     ),
   )

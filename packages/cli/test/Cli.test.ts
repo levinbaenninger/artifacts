@@ -4,7 +4,7 @@ import { ConfigProvider, Console, Effect, Exit, Layer, Path, Redacted, Stdio, St
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test"
@@ -127,7 +127,11 @@ beforeEach(() => {
 /** One CLI invocation against the in-process API. Config comes only from `env` plus a temp XDG_CONFIG_HOME. */
 const run = async (
   args: ReadonlyArray<string>,
-  options: { readonly stdin?: string; readonly env?: Record<string, string> } = {},
+  options: {
+    readonly stdin?: string
+    readonly env?: Record<string, string>
+    readonly onRequest?: (request: Request) => void
+  } = {},
 ) => {
   const stdout: Array<string> = []
   const stderr: Array<string> = []
@@ -148,9 +152,11 @@ const run = async (
           ConfigProvider.layer(ConfigProvider.fromEnvRecord({ XDG_CONFIG_HOME: home, ...options.env })),
         ).pipe(Layer.provideMerge(NodeServices.layer)),
       ),
-      Effect.provideService(FetchHttpClient.Fetch, (input, init) =>
-        handler(input instanceof Request ? input : new Request(input, init)),
-      ),
+      Effect.provideService(FetchHttpClient.Fetch, (input, init) => {
+        const request = input instanceof Request ? input : new Request(input, init)
+        options.onRequest?.(request)
+        return handler(request)
+      }),
       Effect.provideService(Console.Console, testConsole),
     ),
   )
@@ -179,6 +185,20 @@ describe("login", () => {
     expect(result.ok).toBe(false)
     expect(result.stderr).toBe("error: Unauthorized (401): invalid api key: INVALID_API_KEY")
     expect(() => statSync(configFile())).toThrow()
+  })
+
+  it("replaces the file whole: a reader of the old file never sees it truncated", async () => {
+    mkdirSync(join(home, "artifacts"), { mode: 0o700 })
+    const old = `${JSON.stringify({ url: "http://old.test", token: "art_old" })}\n`
+    writeFileSync(configFile(), old, { mode: 0o644 })
+    // Still names the old file, as a reader that opened it before the login does.
+    linkSync(configFile(), join(home, "reader"))
+    const result = await run(["login", "--url", URL], { stdin: GOOD_KEY })
+    expect(result.ok).toBe(true)
+    expect(readFileSync(join(home, "reader"), "utf8")).toBe(old)
+    expect(JSON.parse(readFileSync(configFile(), "utf8"))).toEqual({ url: URL, token: GOOD_KEY })
+    expect(statSync(configFile()).mode & 0o777).toBe(0o600)
+    expect(readdirSync(join(home, "artifacts"))).toEqual(["config.json"])
   })
 
   it("then publish and list use the stored key", async () => {
@@ -271,6 +291,24 @@ describe("publish", () => {
     await run(["login", "--url", URL], { stdin: GOOD_KEY })
     const result = await run(["publish", file("page.html", "<p>x</p>")], { env: { ARTIFACTS_TOKEN: "art_wrong" } })
     expect(result).toMatchObject({ ok: false, stderr: "error: Unauthorized (401): invalid api key: INVALID_API_KEY" })
+  })
+
+  it("never sends the stored key to another origin", async () => {
+    await run(["login", "--url", URL], { stdin: GOOD_KEY })
+    const elsewhere = "http://preview.test"
+    const sent: Array<string> = []
+    const result = await run(["publish", file("page.html", "<p>x</p>")], {
+      env: { ARTIFACTS_URL: `${elsewhere}/` },
+      onRequest: (request) => sent.push(request.url),
+    })
+    expect(result.ok).toBe(false)
+    expect(result.stderr).toBe(
+      `error: NotLoggedIn: the saved key is for ${URL}, not ${elsewhere}; ` +
+        `run \`artifacts login --url ${elsewhere}\`, or set ARTIFACTS_TOKEN`,
+    )
+    expect(sent).toEqual([])
+    const sameOrigin = await run(["list"], { env: { ARTIFACTS_URL: `${URL}/` } })
+    expect(sameOrigin.ok).toBe(true)
   })
 
   it("asks for login when nothing is configured", async () => {

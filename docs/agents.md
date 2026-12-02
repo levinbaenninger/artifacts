@@ -31,7 +31,8 @@ below.
 
 `ARTIFACTS_URL` and `ARTIFACTS_TOKEN` are enough. To store them instead, run `artifacts login`, which reads the key
 from stdin or a prompt, checks it, and writes `~/.config/artifacts/config.json` with mode 0600
-(`$XDG_CONFIG_HOME/artifacts/config.json` when that is set). The environment variables win over the file.
+(`$XDG_CONFIG_HOME/artifacts/config.json` when that is set). The environment variables win over the file. The saved
+key goes only to the origin it was saved for: with `ARTIFACTS_URL` set to another host, set `ARTIFACTS_TOKEN` too.
 
 ```sh
 artifacts publish report.html --json                 # create; prints id, version and URLs

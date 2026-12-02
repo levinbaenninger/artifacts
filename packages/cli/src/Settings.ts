@@ -34,33 +34,49 @@ const readFile = Effect.gen(function* () {
   return Option.some(yield* Schema.decodeEffect(SettingsFile)(text))
 })
 
-/** `ARTIFACTS_URL` and `ARTIFACTS_TOKEN` win over the file, field by field. */
+/** `ARTIFACTS_URL` wins over the file. */
 export const loadUrl = Effect.gen(function* () {
   const env = yield* Config.String("ARTIFACTS_URL").pipe(Config.option)
   if (Option.isSome(env)) return Option.some(yield* normalizeUrl(env.value))
   return Option.map(yield* readFile, (file) => file.url)
 })
 
+/** A saved key is only ever sent to the origin it was saved for. */
 export const loadSettings = Effect.gen(function* () {
   const url = yield* loadUrl
   const envToken = yield* Config.Redacted("ARTIFACTS_TOKEN").pipe(Config.option)
-  const token = Option.isSome(envToken) ? envToken : Option.map(yield* readFile, (file) => Redacted.make(file.token))
-  if (Option.isNone(url) || Option.isNone(token)) {
+  if (Option.isSome(url) && Option.isSome(envToken)) return { url: url.value, token: envToken.value } satisfies Settings
+  const file = yield* readFile
+  if (Option.isNone(url) || Option.isNone(file)) {
     return yield* new NotLoggedIn({
       message: "run `artifacts login --url <url>`, or set ARTIFACTS_URL and ARTIFACTS_TOKEN",
     })
   }
-  return { url: url.value, token: token.value } satisfies Settings
+  const origin = new URL(url.value).origin
+  const savedOrigin = new URL(file.value.url).origin
+  if (origin !== savedOrigin) {
+    return yield* new NotLoggedIn({
+      message: `the saved key is for ${savedOrigin}, not ${origin}; run \`artifacts login --url ${origin}\`, or set ARTIFACTS_TOKEN`,
+    })
+  }
+  return { url: url.value, token: Redacted.make(file.value.token) } satisfies Settings
 })
 
-/** Written 0600 in a 0700 directory; chmod after the write so an older, looser file is tightened too. */
+/**
+ * Written to a fresh 0600 file in the 0700 directory, then renamed over the old one: a reader sees the old file or
+ * the new one, never half of either, and the key is never in a looser file.
+ */
 export const saveSettings = Effect.fn("saveSettings")(function* (settings: Settings) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const file = yield* settingsPath
   yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 })
   const text = yield* Schema.encodeEffect(SettingsFile)({ url: settings.url, token: Redacted.value(settings.token) })
-  yield* fs.writeFileString(file, `${text}\n`, { mode: 0o600 })
-  yield* fs.chmod(file, 0o600)
+  const temp = `${file}.${crypto.randomUUID()}.tmp`
+  yield* Effect.gen(function* () {
+    yield* fs.writeFileString(temp, `${text}\n`, { flag: "wx", mode: 0o600 })
+    yield* fs.chmod(temp, 0o600)
+    yield* fs.rename(temp, file)
+  }).pipe(Effect.onError(() => fs.remove(temp, { force: true }).pipe(Effect.ignore)))
   return file
 })

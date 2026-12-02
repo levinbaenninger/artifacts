@@ -2,7 +2,7 @@
 
 Provider-neutral artifact host. Any agent publishes HTML or Markdown over HTTP with an API key; the owner views,
 versions and shares it. This plan replaces `docs/research/design-draft.md`. Evidence for every `S<n>` reference is in
-`spikes/runtime/EVIDENCE.md`; the spike ran the whole risky path in local workerd under `alchemy dev`.
+[research/runtime-spike-evidence.md](research/runtime-spike-evidence.md); the spike ran the whole risky path in local workerd under `alchemy dev`.
 
 ## 1. Spike findings this plan relies on
 
@@ -76,7 +76,7 @@ React, `oAuthProxy`, Effect Cluster, MCP.
 
 ## 4. Frozen contract: `packages/domain/src/Api.ts`
 
-Copy `spikes/runtime/contract/Api.ts` (same code as below, S10). Changing it after U0 needs a PR of its own.
+Lives in `packages/domain/src/Api.ts` (S10). Changing it after U0 needs a PR of its own.
 
 ```ts
 import { Context, Schema } from "effect"

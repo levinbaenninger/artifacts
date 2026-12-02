@@ -9,6 +9,15 @@ const MIN_REFRESH_MS = 1_000
 export const refreshDelayMs = (expiresAt: number, now: number): number =>
   Math.max(MIN_REFRESH_MS, expiresAt - now - REFRESH_MARGIN_MS)
 
+/** Too close to expiry to start loading: the iframe may not finish its request in time. */
+const LIVE_MARGIN_MS = 5_000
+
+/**
+ * Whether a content link may still be loaded. A cached view can hold a dead link (the cache serves it while the
+ * refetch runs), and an iframe that loaded one keeps the 403.
+ */
+export const isLinkLive = (expiresAt: number, now: number): boolean => expiresAt - now > LIVE_MARGIN_MS
+
 export const kindLabel = (kind: Kind): string => (kind === "html" ? "HTML" : "Markdown")
 
 export const visibilityLabel = (visibility: Visibility): string => (visibility === "private" ? "Private" : "Link")

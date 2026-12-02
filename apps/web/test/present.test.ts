@@ -2,6 +2,7 @@ import { ArtifactId } from "@artifacts/domain"
 import { describe, expect, it } from "vite-plus/test"
 import {
   formatRelative,
+  isLinkLive,
   kindLabel,
   publishSnippets,
   REFRESH_MARGIN_MS,
@@ -76,5 +77,13 @@ describe("share and publish text", () => {
     expect(curl).toContain("curl -X POST https://web.example/api/artifacts")
     expect(curl).toContain('"kind":"html"')
     expect(cli).toContain("artifacts login --url https://web.example")
+  })
+})
+
+describe("isLinkLive", () => {
+  it("loads a link with time to spare and refuses one that is expired or about to", () => {
+    expect(isLinkLive(now + 600_000, now)).toBe(true)
+    expect(isLinkLive(now + 2_000, now)).toBe(false)
+    expect(isLinkLive(now - 1, now)).toBe(false)
   })
 })

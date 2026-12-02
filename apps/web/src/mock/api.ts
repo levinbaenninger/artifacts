@@ -30,11 +30,14 @@ const renderMarkdown = (md: string) =>
 
 const contentLink = (a: StoredArtifact, version: number, ttlSeconds: number) => {
   const stored = a.versions.find((v) => v.version === version)!
-  const html = a.kind === "html" ? stored.content : renderMarkdown(stored.content)
+  const expiresAt = Date.now() + ttlSeconds * 1000
+  // Like the content Worker, refuse an expired link: a data: URL can't, so a script stands in for the 403.
+  const guard = `<script>if(Date.now()>${expiresAt}){window.stop();document.documentElement.innerHTML="<body><h1>403 link expired</h1></body>"}</script>`
+  const html = guard + (a.kind === "html" ? stored.content : renderMarkdown(stored.content))
   return new D.ContentLink({
     version: D.Version.make(version),
     url: `data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
-    expiresAt: Date.now() + ttlSeconds * 1000,
+    expiresAt,
   })
 }
 

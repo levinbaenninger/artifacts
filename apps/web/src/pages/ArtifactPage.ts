@@ -35,13 +35,13 @@ import {
 import { Badge, Card } from "#ui/surface"
 import { Switch, SwitchLabel } from "#ui/switch"
 import { cn } from "#lib/cn"
-import { formatBytes, formatRelative, kindLabel, shareUrl } from "#lib/present"
+import { formatBytes, formatRelative, isLinkLive, kindLabel, shareUrl } from "#lib/present"
 import { ApiClient, orRequestFailed } from "../api/ApiClient.ts"
 import { CopyText, toast } from "../commands.ts"
 import { ArtifactsTag, GetArtifact, ListArtifacts, queriesLayer } from "../queries.ts"
 import { AppNavigation, AppRoute } from "../routes.ts"
 import { Services } from "../services.ts"
-import { ContentFrame } from "./ContentFrame.ts"
+import { ContentFrame, refreshingLink } from "./ContentFrame.ts"
 import { failureText } from "./failure.ts"
 
 /** At most one dialog is open; the rename draft lives only while renaming. */
@@ -311,6 +311,7 @@ const ArtifactPageNoDeps = Html.component({
       const shown = view.versions.find((v) => v.version === view.content.version)
       const shared = artifact.visibility === "link"
       const url = shareUrl(location.origin, artifact.id)
+      const live = isLinkLive(view.content.expiresAt, now)
       return h.div.class("flex flex-col gap-4").children(
         h.div
           .class("flex flex-col gap-2")
@@ -371,17 +372,20 @@ const ArtifactPageNoDeps = Html.component({
           ),
           h.div.class("flex items-center gap-1").children(
             Button(h, { variant: "ghost", size: "sm", onPress: ArtifactMessage.ClickedReload() }).children("Reload"),
-            h.a
-              .attrs({ href: view.content.url, target: "_blank", rel: "noopener noreferrer" })
-              .class(buttonVariants({ variant: "ghost", size: "sm" }))
-              .children("Open ↗"),
+            live &&
+              h.a
+                .attrs({ href: view.content.url, target: "_blank", rel: "noopener noreferrer" })
+                .class(buttonVariants({ variant: "ghost", size: "sm" }))
+                .children("Open ↗"),
           ),
         ),
         h.div.class(cn("flex h-[calc(100dvh-17rem)] transition-opacity", waiting && "opacity-60")).children(
-          ContentFrame(h, {
-            key: `${view.content.version}:${model.frameReloads}`,
-            props: { initialUrl: view.content.url, title: artifact.title },
-          }),
+          live
+            ? ContentFrame(h, {
+                key: `${view.content.version}:${model.frameReloads}`,
+                props: { initialUrl: view.content.url, title: artifact.title },
+              })
+            : refreshingLink(h),
         ),
       )
     }

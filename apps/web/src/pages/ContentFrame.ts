@@ -22,3 +22,10 @@ export const ContentFrame = Html.component({
       .attrs({ src: url, sandbox: SANDBOX, title: h.props.title, referrerpolicy: "no-referrer" })
       .class("block min-h-[60dvh] w-full flex-1 self-stretch rounded-lg border bg-white"),
 })
+
+/** Stands in for the frame while a dead cached link is being re-fetched. */
+export const refreshingLink = <Msg>(h: Html.H<Msg>) =>
+  h.p
+    .attr("role", "status")
+    .class("grid min-h-[60dvh] flex-1 place-items-center rounded-lg border text-[13px] text-muted-foreground")
+    .children("Refreshing link…")

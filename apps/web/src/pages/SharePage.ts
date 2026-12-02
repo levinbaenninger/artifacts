@@ -4,10 +4,10 @@ import { AsyncResult } from "effect/reactivity"
 import { Component, Head, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Badge } from "#ui/surface"
-import { formatRelative, kindLabel } from "#lib/present"
+import { formatRelative, isLinkLive, kindLabel } from "#lib/present"
 import { GetShare, queriesLayer } from "../queries.ts"
 import { Services } from "../services.ts"
-import { ContentFrame } from "./ContentFrame.ts"
+import { ContentFrame, refreshingLink } from "./ContentFrame.ts"
 import { failureText } from "./failure.ts"
 
 /** The public view of a `link` artifact: no auth, no history, minimal chrome. */
@@ -37,10 +37,12 @@ const SharePageNoDeps = Html.component({
             h.span.class("ml-auto font-mono text-xs text-muted-foreground").children("artifacts"),
           ),
         h.div.class("flex flex-1 p-2 sm:p-3").children(
-          ContentFrame(h, {
-            key: String(share.content.version),
-            props: { initialUrl: share.content.url, title: share.title },
-          }),
+          isLinkLive(share.content.expiresAt, Date.now())
+            ? ContentFrame(h, {
+                key: String(share.content.version),
+                props: { initialUrl: share.content.url, title: share.title },
+              })
+            : refreshingLink(h),
         ),
       )
 

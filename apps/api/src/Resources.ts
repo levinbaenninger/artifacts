@@ -1,7 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { Stack } from "alchemy/Stack"
-import { Config, Effect, Option } from "effect"
+import { Config, Effect, Option, Schema } from "effect"
 
 // `alchemy.run.ts` and `ApiWorker.ts` both declare these; a resource is declared once per id.
 export const Db = Cloudflare.D1.Database("Db", { migrations: "./apps/api/migrations" })
@@ -46,6 +46,10 @@ export const apiProps = Effect.gen(function* () {
       AUTH_ALLOWED_HOSTS: dev ? "localhost:*,127.0.0.1:*" : `${webName(stage)}.*.workers.dev`,
       AUTH_MODE: prod ? "github" : "password", // [S4]
       SIGNUP_ALLOWED_EMAILS: Config.String("SIGNUP_ALLOWED_EMAILS").pipe(Config.withDefault(dev ? "*" : "")),
+      // A deployed password stage cannot prove who owns an email, so sign-up there also needs the invite code.
+      ...(!dev && !prod
+        ? { SIGNUP_INVITE_CODE: Config.schema(Schema.Redacted(Schema.NonEmptyString), "SIGNUP_INVITE_CODE") }
+        : {}),
       ...(prod
         ? {
             GITHUB_CLIENT_ID: Config.Redacted("GH_OAUTH_CLIENT_ID"),

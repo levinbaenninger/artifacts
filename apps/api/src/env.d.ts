@@ -12,6 +12,8 @@ declare namespace Cloudflare {
     readonly AUTH_MODE: "password" | "github"
     /** `*` for open sign-up, else a comma-separated allow-list; empty means closed. */
     readonly SIGNUP_ALLOWED_EMAILS: string
+    /** Set on deployed password stages, where sign-up also needs it as the `x-invite-code` header. */
+    readonly SIGNUP_INVITE_CODE?: string
     readonly GITHUB_CLIENT_ID?: string
     readonly GITHUB_CLIENT_SECRET?: string
   }

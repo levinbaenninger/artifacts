@@ -29,7 +29,8 @@ export const App = Html.component({
       view: (toasts) =>
         h.div(
           AppRoute.match(route, {
-            SignIn: (route) => SignInPage(h, { key: "sign-in", props: { next: route.search.next } }),
+            SignIn: (route) =>
+              SignInPage(h, { key: "sign-in", props: { next: route.search.next, invite: route.search.invite } }),
             Share: (route) =>
               SharePage(h, { key: AppRoute.printPath(route), props: { id: route.params.id, version: route.search.v } }),
             // One layout instance across owner pages, so the header and the session check persist.

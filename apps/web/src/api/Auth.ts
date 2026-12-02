@@ -37,7 +37,10 @@ export class Auth extends Context.Service<
   Auth,
   {
     signIn(credentials: Credentials): Effect.Effect<void, AuthFailed>
-    signUp(credentials: Credentials & { readonly name: string }): Effect.Effect<void, AuthFailed>
+    /** A deployed preview also needs the invite code, sent as the `x-invite-code` header. */
+    signUp(
+      credentials: Credentials & { readonly name: string; readonly inviteCode: string },
+    ): Effect.Effect<void, AuthFailed>
     /** Navigates away to GitHub; the callback lands on `callbackURL`. */
     signInWithGithub(callbackURL: string): Effect.Effect<void, AuthFailed>
     readonly signOut: Effect.Effect<void, AuthFailed>
@@ -73,8 +76,15 @@ export class Auth extends Context.Service<
     return Auth.of({
       signIn: ({ email, password }) =>
         Effect.asVoid(call(() => client.signIn.email({ email, password: Redacted.value(password) }))),
-      signUp: ({ name, email, password }) =>
-        Effect.asVoid(call(() => client.signUp.email({ name, email, password: Redacted.value(password) }))),
+      signUp: ({ name, email, password, inviteCode }) =>
+        Effect.asVoid(
+          call(() =>
+            client.signUp.email(
+              { name, email, password: Redacted.value(password) },
+              inviteCode.trim() === "" ? {} : { headers: { "x-invite-code": inviteCode.trim() } },
+            ),
+          ),
+        ),
       signInWithGithub: (callbackURL) =>
         Effect.asVoid(call(() => client.signIn.social({ provider: "github", callbackURL }))),
       signOut: Effect.asVoid(call(() => client.signOut())),

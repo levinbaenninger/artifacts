@@ -17,6 +17,7 @@ const SignInMessage = UiSchema.TaggedEnum({
   UpdatedName: { name: Schema.String },
   UpdatedEmail: { email: Schema.String },
   UpdatedPassword: { password: Schema.Redacted(Schema.String) },
+  UpdatedInvite: { invite: Schema.String },
   SwitchedMode: { mode: Mode },
   SubmittedForm: {},
   ClickedGithub: {},
@@ -25,15 +26,24 @@ const SignInMessage = UiSchema.TaggedEnum({
 })
 
 class SignIn extends Command.Service<SignIn>()("web/SignIn", {
-  args: { mode: Mode, name: Schema.String, email: Schema.String, password: Schema.Redacted(Schema.String) },
+  args: {
+    mode: Mode,
+    name: Schema.String,
+    email: Schema.String,
+    password: Schema.Redacted(Schema.String),
+    inviteCode: Schema.String,
+  },
   success: SignInMessage,
   invalidates: () => [SessionTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const auth = yield* Auth
-      return ({ mode, name, email, password }) =>
-        (mode === "signIn" ? auth.signIn({ email, password }) : auth.signUp({ name, email, password })).pipe(
+      return ({ mode, name, email, password, inviteCode }) =>
+        (mode === "signIn"
+          ? auth.signIn({ email, password })
+          : auth.signUp({ name, email, password, inviteCode })
+        ).pipe(
           Effect.match({
             onSuccess: () => SignInMessage.SucceededSignIn(),
             onFailure: ({ message }) => SignInMessage.FailedSignIn({ message }),
@@ -64,26 +74,42 @@ class SignInWithGithub extends Command.Service<SignInWithGithub>()("web/SignInWi
 
 const SignInPageNoDeps = Html.component({
   name: "SignInPage",
-  props: Schema.Struct({ next: Schema.optional(Schema.String) }),
+  props: Schema.Struct({ next: Schema.optional(Schema.String), invite: Schema.optional(Schema.String) }),
   model: Schema.Struct({
     mode: Mode,
     name: Schema.String,
     email: Schema.String,
     password: Schema.Redacted(Schema.String),
+    invite: Schema.String,
     error: Schema.NullOr(Schema.String),
   }),
   message: SignInMessage,
   queries: { config: { query: GetConfig, args: () => ({}) } },
 }).make({
-  init: () => ({ mode: "signIn" as const, name: "", email: "", password: Redacted.make(""), error: null }),
+  // An invite link (`/sign-in?invite=<code>`) is for someone without an account yet.
+  init: ($) => ({
+    mode: $.props.invite === undefined ? ("signIn" as const) : ("signUp" as const),
+    name: "",
+    email: "",
+    password: Redacted.make(""),
+    invite: $.props.invite ?? "",
+    error: null,
+  }),
   update: {
     UpdatedName: ($, { name }) => $.evolve({ name }),
     UpdatedEmail: ($, { email }) => $.evolve({ email }),
     UpdatedPassword: ($, { password }) => $.evolve({ password }),
+    UpdatedInvite: ($, { invite }) => $.evolve({ invite }),
     SwitchedMode: ($, { mode }) => $.evolve({ mode, error: null }),
     SubmittedForm: ($) =>
       $.evolve({ error: null }).run(
-        SignIn.make({ mode: $.model.mode, name: $.model.name, email: $.model.email, password: $.model.password }),
+        SignIn.make({
+          mode: $.model.mode,
+          name: $.model.name,
+          email: $.model.email,
+          password: $.model.password,
+          inviteCode: $.model.invite,
+        }),
       ),
     ClickedGithub: ($) =>
       $.evolve({ error: null }).run(
@@ -138,6 +164,14 @@ const SignInPageNoDeps = Html.component({
               minlength: signingUp ? "8" : undefined,
             }),
           ),
+          signingUp &&
+            field().children(
+              h.span.children("Invite code ", h.span.class("font-normal text-muted-foreground").children("(optional)")),
+              Input(h, {
+                props: { value: model.invite },
+                onUpdate: ({ value }) => SignInMessage.UpdatedInvite({ invite: value }),
+              }).attrs({ name: "invite", autocomplete: "off" }),
+            ),
           Button(h, { loading: busy, class: "w-full", size: "lg", props: { type: "submit" } }).children(
             signingUp ? "Create account" : "Sign in",
           ),

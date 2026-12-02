@@ -86,7 +86,12 @@ gh secret set CLOUDFLARE_API_TOKEN      # the token from step 2
 gh secret set CLOUDFLARE_ACCOUNT_ID     # from step 1
 gh secret set GH_OAUTH_CLIENT_ID        # from step 4
 gh secret set GH_OAUTH_CLIENT_SECRET    # from step 4
+openssl rand -hex 16 | gh secret set SIGNUP_INVITE_CODE   # preview sign-up; keep a copy to hand to reviewers
 ```
+
+`SIGNUP_INVITE_CODE` guards sign-up on PR previews. Previews sign in with email and password and never verify an
+email, so the allow-list alone would let anyone who knows an allow-listed address register it first. With the code,
+sign-up needs both. The `pr` job fails early when the secret is missing; a preview never deploys without it.
 
 `GITHUB_TOKEN` is the workflow's own token; it posts the preview comment. Nothing to add.
 
@@ -103,11 +108,21 @@ sign-up to anyone, which is a bad idea for a host that serves arbitrary HTML.
 
 Set `DEPLOY_ENABLED` last. The next push to `main` deploys prod; the next push to a PR deploys its preview.
 
+## Signing up on a PR preview
+
+A reviewer needs an email in `SIGNUP_ALLOWED_EMAILS` and the invite code. Open
+`https://artifacts-pr-<n>-web.<subdomain>.workers.dev/sign-in?invite=<code>`: the page opens on **Create account**
+with the code filled in. The code also works typed into the form's **Invite code** field. A wrong or missing code
+is refused with `INVITE_REQUIRED` before the email is looked at.
+
+Over HTTP, send the code as the `x-invite-code` header on `POST /api/auth/sign-up/email`.
+
 ## The smoke on PR previews
 
 Preview sign-up is closed except for the allow-list, so the `pr` job allow-lists two emails for the smoke:
 `smoke-<run>-owner@example.com` and `smoke-<run>-other@example.com`, with `<run>` random per deploy and masked in the
-logs. The smoke signs both up with a random password it never prints, so nobody can sign in to those accounts later.
+logs. The smoke signs both up with a random password it never prints, so nobody can sign in to those accounts later. It
+sends `SIGNUP_INVITE_CODE` as the invite header; GitHub masks the secret in the logs.
 
 The smoke's expired-URL check needs the stage's content signing key, which lives only in the state store. CI does not
 read it, so that check is skipped on previews. It runs in `ci.yml`'s `e2e` job against `alchemy dev`.

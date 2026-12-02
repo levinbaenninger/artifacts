@@ -58,7 +58,15 @@ jobs:
       PULL_REQUEST: ${{ github.event.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       ALLOWED_EMAILS: ${{ vars.SIGNUP_ALLOWED_EMAILS }}
+      # Preview sign-up needs it as well as an allow-listed email; the deploy binds it and the smoke sends it.
+      SIGNUP_INVITE_CODE: ${{ secrets.SIGNUP_INVITE_CODE }}
     steps:
+      - name: invite code is set
+        run: |
+          if [ -z "$SIGNUP_INVITE_CODE" ]; then
+            echo "::error::preview sign-up needs an invite code; set the repository secret SIGNUP_INVITE_CODE (docs/deploy.md)"
+            exit 1
+          fi
       - uses: actions/checkout@v5
       - uses: voidzero-dev/setup-vp@v1.22.0
         with:

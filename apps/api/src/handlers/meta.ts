@@ -11,10 +11,10 @@ export const MetaLive = HttpApiBuilder.group(
     const env = yield* RuntimeEnv
     return handlers.handle("config", () =>
       Effect.sync(() => {
-        const { AUTH_MODE, SIGNUP_ALLOWED_EMAILS } = env()
+        const { AUTH_MODE, SIGNUP_ALLOWED_EMAILS, SIGNUP_INVITE_CODE } = env()
         return new AppConfig({
           authMethods: [AUTH_MODE],
-          signUpOpen: SignupPolicy.isOpen(SignupPolicy.parse(SIGNUP_ALLOWED_EMAILS)),
+          signUpOpen: SignupPolicy.isOpen(SignupPolicy.parse(SIGNUP_ALLOWED_EMAILS, SIGNUP_INVITE_CODE)),
         })
       }),
     )

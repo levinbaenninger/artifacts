@@ -369,7 +369,7 @@ typecheck against beta.87 and effect 4.2.
 | Cloudflare credentials | none (S1) | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | same |
 | `BETTER_AUTH_SECRET`, `CONTENT_SIGNING_KEY` | `Alchemy.Random`, per stage | same | same |
 | sign-in | email + password | email + password | GitHub OAuth only |
-| sign-up | open (`SIGNUP_ALLOWED_EMAILS` defaults to `*`) | only emails in `SIGNUP_ALLOWED_EMAILS`; unset = closed | same; unset = closed (orchestrator decision: an open host for arbitrary HTML invites abuse) |
+| sign-up | open (`SIGNUP_ALLOWED_EMAILS` defaults to `*`) | only emails in `SIGNUP_ALLOWED_EMAILS`, and only with the `SIGNUP_INVITE_CODE` invite as the `x-invite-code` header (emails are never verified); unset = closed | only emails in `SIGNUP_ALLOWED_EMAILS`; unset = closed (orchestrator decision: an open host for arbitrary HTML invites abuse) |
 | GitHub OAuth secrets | none | none | `GH_OAUTH_CLIENT_ID`, `GH_OAUTH_CLIENT_SECRET` |
 | web host | `localhost:8787` | `artifacts-pr-<n>-web.<sub>.workers.dev` | `artifacts-prod-web.<sub>.workers.dev` |
 | api reachable from | `localhost:8788` (dev only) | service binding only | service binding only |
@@ -378,7 +378,8 @@ typecheck against beta.87 and effect 4.2.
 Better Auth config in `apps/api/src/auth.ts`: `baseURL: { allowedHosts: AUTH_ALLOWED_HOSTS.split(","), protocol:
 AUTH_PROTOCOL }`; `emailAndPassword.enabled` and `socialProviders.github` by `AUTH_MODE`; a
 `databaseHooks.user.create.before` hook enforcing `SIGNUP_ALLOWED_EMAILS` (`*` is open, a comma-separated list admits
-those emails, empty is closed). It throws `APIError("FORBIDDEN", { code: "SIGNUP_CLOSED" })`: returning `false` works
+those emails, empty is closed) and, where `SIGNUP_INVITE_CODE` is bound, the `x-invite-code` header (checked first).
+It throws `APIError("FORBIDDEN", { code: "INVITE_REQUIRED" | "SIGNUP_CLOSED" })`: returning `false` works
 but surfaces as a generic `400 FAILED_TO_CREATE_USER`. Both ran under `alchemy dev` (U1);
 `plugins: [bearer(), apiKey({ defaultPrefix: "art_", rateLimit: { enabled: true, timeWindow: 60_000, maxRequests:
 120 } })]` (S7). The middleware passes request headers to both `getSession` and `verifyApiKey` (S2).

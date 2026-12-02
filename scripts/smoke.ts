@@ -3,6 +3,7 @@
 // The expired-URL check signs with the stage's content key: CONTENT_SIGNING_KEY, else the local alchemy state of
 // stage ALCHEMY_STAGE (default dev_$USER). Against a remote stage without CONTENT_SIGNING_KEY it is skipped.
 // SMOKE_RUN fixes the run id, so a deploy can allow-list the two sign-up emails smoke-<run>-{owner,other}@example.com.
+// SIGNUP_INVITE_CODE, when set, goes with each sign-up as x-invite-code: a deployed preview needs it.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { Schema } from "effect"
@@ -30,8 +31,12 @@ const check = async (name: string, body: () => Promise<void>) => {
 
 type Auth = { readonly cookie: string } | { readonly token: string } | undefined
 
-const request = (method: string, path: string, options: { auth?: Auth; body?: unknown; origin?: string } = {}) => {
-  const headers = new Headers({ origin: options.origin ?? base })
+const request = (
+  method: string,
+  path: string,
+  options: { auth?: Auth; body?: unknown; origin?: string; headers?: Record<string, string> } = {},
+) => {
+  const headers = new Headers({ ...options.headers, origin: options.origin ?? base })
   if (options.auth && "cookie" in options.auth) headers.set("cookie", options.auth.cookie)
   if (options.auth && "token" in options.auth) headers.set("authorization", `Bearer ${options.auth.token}`)
   if (options.body !== undefined) headers.set("content-type", "application/json")
@@ -59,7 +64,10 @@ const sessionCookie = (response: Response) => {
 
 const signUp = async (who: string) => {
   const email = `smoke-${run}-${who}@example.com`
-  const response = await request("POST", "/api/auth/sign-up/email", { body: { email, password, name: who } })
+  const response = await request("POST", "/api/auth/sign-up/email", {
+    body: { email, password, name: who },
+    headers: process.env.SIGNUP_INVITE_CODE ? { "x-invite-code": process.env.SIGNUP_INVITE_CODE } : {},
+  })
   await json(response, 200)
   return { email, auth: sessionCookie(response) }
 }

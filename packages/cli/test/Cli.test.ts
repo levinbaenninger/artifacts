@@ -1,14 +1,15 @@
 import * as D from "@artifacts/domain"
 import { NodeServices } from "@effect/platform-node"
-import { ConfigProvider, Console, Effect, Exit, Layer, Redacted, Stdio, Stream } from "effect"
+import { ConfigProvider, Console, Effect, Exit, Layer, Path, Redacted, Stdio, Stream } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeEach, describe, expect, it } from "vite-plus/test"
 import { runCli } from "../src/Cli.ts"
+import { settingsPath } from "../src/Settings.ts"
 
 // The frozen contract served in-process, with an in-memory store and one valid key.
 const GOOD_KEY = "art_good"
@@ -204,10 +205,12 @@ describe("publish", () => {
     await run(["publish", file("notes.md", "intro\n\n# Release notes\n")], { env: loggedIn })
     await run(["publish", file("plain.markdown", "no heading")], { env: loggedIn })
     await run(["publish", file("bare.html", "<p>no title</p>")], { env: loggedIn })
+    await run(["publish", file("e.html", "<title>R&amp;D &#8212; Q&#x34;</title>")], { env: loggedIn })
     expect(payloads).toMatchObject([
       { title: "Release notes", kind: "markdown" },
       { title: "plain.markdown", kind: "markdown" },
       { title: "bare.html", kind: "html" },
+      { title: "R&D \u2014 Q4", kind: "html" },
     ])
   })
 
@@ -274,6 +277,33 @@ describe("publish", () => {
     const result = await run(["publish", file("page.html", "<p>x</p>")])
     expect(result.ok).toBe(false)
     expect(result.stderr).toMatch(/^error: NotLoggedIn: run `artifacts login/)
+  })
+})
+
+describe("settings path", () => {
+  const pathWith = (env: Record<string, string>) =>
+    Effect.runSync(
+      settingsPath.pipe(
+        Effect.provide(Layer.mergeAll(Path.layer, ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))),
+      ),
+    )
+
+  it("uses an absolute XDG_CONFIG_HOME, else ~/.config", () => {
+    const fallback = join(homedir(), ".config", "artifacts", "config.json")
+    expect(pathWith({ XDG_CONFIG_HOME: "/xdg" })).toBe("/xdg/artifacts/config.json")
+    expect(pathWith({})).toBe(fallback)
+    expect(pathWith({ XDG_CONFIG_HOME: "relative" })).toBe(fallback)
+  })
+})
+
+describe("errors outside the API", () => {
+  it("names a missing file and content the contract rejects", async () => {
+    const missing = await run(["publish", join(home, "missing.html")], { env: loggedIn })
+    expect(missing.ok).toBe(false)
+    expect(missing.stderr).toMatch(/^error: PlatformError: NotFound: FileSystem\.readFile/)
+    const empty = await run(["publish", file("empty.html", "")], { env: loggedIn })
+    expect(empty.ok).toBe(false)
+    expect(empty.stderr).toMatch(/^error: SchemaError: Expected a value with a length of at least 1/)
   })
 })
 

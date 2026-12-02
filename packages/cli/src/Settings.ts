@@ -1,3 +1,4 @@
+import { homedir } from "node:os"
 import { Config, Data, Effect, FileSystem, Option, Path, Redacted, Schema } from "effect"
 
 /** Where the API lives and the key that calls it. `url` is the web origin; the API is under `{url}/api`. */
@@ -11,12 +12,11 @@ export class InvalidUrl extends Data.TaggedError("InvalidUrl")<{ readonly messag
 
 const SettingsFile = Schema.fromJsonString(Schema.Struct({ url: Schema.String, token: Schema.String }))
 
-/** `$XDG_CONFIG_HOME/artifacts/config.json`, else `~/.config/artifacts/config.json`. */
+/** `$XDG_CONFIG_HOME/artifacts/config.json`, else `~/.config/artifacts/config.json`. A relative XDG path is ignored. */
 export const settingsPath = Effect.gen(function* () {
   const path = yield* Path.Path
-  const home = yield* Config.String("HOME").pipe(Config.withDefault(""))
   const xdg = yield* Config.String("XDG_CONFIG_HOME").pipe(Config.withDefault(""))
-  return path.join(xdg === "" ? path.join(home, ".config") : xdg, "artifacts", "config.json")
+  return path.join(path.isAbsolute(xdg) ? xdg : path.join(homedir(), ".config"), "artifacts", "config.json")
 })
 
 /** Trailing slashes dropped, so `${url}/a/${id}` is well formed. */

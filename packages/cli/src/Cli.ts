@@ -28,7 +28,7 @@ const readStdin = Effect.gen(function* () {
 const readToken = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
   const token = (yield* stdio.stdinIsTerminal)
-    ? Redacted.value(yield* Prompt.run(Prompt.Password({ message: "Paste an API key (Settings → API keys)" })))
+    ? Redacted.value(yield* Prompt.run(Prompt.Password({ message: "Paste an API key from /settings/keys" })))
     : yield* readStdin
   if (token.trim() === "") return yield* new EmptyInput({ message: "no API key on stdin" })
   return Redacted.make(token.trim())
@@ -61,10 +61,21 @@ const login = Command.make(
 
 const kindFromPath = (file: string): Kind => (/\.(md|markdown)$/i.test(file) ? "markdown" : "html")
 
+const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }
+const decodeEntities = (text: string) =>
+  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name: string) => {
+    if (!name.startsWith("#")) return entities[name.toLowerCase()] ?? entity
+    const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1))
+    return code <= 0x10ffff ? String.fromCodePoint(code) : entity
+  })
+
 /** `<title>` for HTML, the first `#` heading for Markdown. */
 const titleFromContent = (kind: Kind, content: string): Option.Option<string> => {
   const match = kind === "html" ? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(content) : /^#\s+(.+)$/m.exec(content)
-  const title = match?.[1]?.replace(/\s+/g, " ").trim().slice(0, 200) ?? ""
+  const title = decodeEntities(match?.[1] ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200)
   return title === "" ? Option.none() : Option.some(title)
 }
 

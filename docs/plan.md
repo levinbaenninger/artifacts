@@ -330,7 +330,7 @@ export default Alchemy.Stack("artifacts", { providers: Layer.mergeAll(Cloudflare
         AUTH_PROTOCOL: dev ? "http" : "https",                                                    // S5
         AUTH_ALLOWED_HOSTS: dev ? "localhost:*,127.0.0.1:*" : `${webName}.*.workers.dev`,          // S2
         AUTH_MODE: prod ? "github" : "password",                                                  // S4
-        SIGNUP_ALLOWED_EMAILS: Config.String("SIGNUP_ALLOWED_EMAILS").pipe(Config.withDefault("")),
+        SIGNUP_ALLOWED_EMAILS: Config.String("SIGNUP_ALLOWED_EMAILS").pipe(Config.withDefault(dev ? "*" : "")), // "*" = open
         ...(prod ? { GITHUB_CLIENT_ID: Config.Redacted("GH_OAUTH_CLIENT_ID"), GITHUB_CLIENT_SECRET: Config.Redacted("GH_OAUTH_CLIENT_SECRET") } : {}),
       },
     })
@@ -353,7 +353,7 @@ typecheck against beta.87 and effect 4.2.
 | Cloudflare credentials | none (S1) | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | same |
 | `BETTER_AUTH_SECRET`, `CONTENT_SIGNING_KEY` | `Alchemy.Random`, per stage | same | same |
 | sign-in | email + password | email + password | GitHub OAuth only |
-| sign-up | open | only emails in `SIGNUP_ALLOWED_EMAILS`; unset = closed | same; unset = closed (orchestrator decision: an open host for arbitrary HTML invites abuse) |
+| sign-up | open (`SIGNUP_ALLOWED_EMAILS` defaults to `*`) | only emails in `SIGNUP_ALLOWED_EMAILS`; unset = closed | same; unset = closed (orchestrator decision: an open host for arbitrary HTML invites abuse) |
 | GitHub OAuth secrets | none | none | `GH_OAUTH_CLIENT_ID`, `GH_OAUTH_CLIENT_SECRET` |
 | web host | `localhost:8787` | `artifacts-pr-<n>-web.<sub>.workers.dev` | `artifacts-prod-web.<sub>.workers.dev` |
 | api reachable from | `localhost:8788` (dev only) | service binding only | service binding only |

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "prepare": "vp config --no-agent",
+    "dev": "alchemy dev",
     "ready": "vp run check && vp test && vp run -r build"
   },
   "devDependencies": {

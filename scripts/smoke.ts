@@ -47,18 +47,36 @@ const request = (
   })
 }
 
+/** An auth body can hold a session or a key, and CI logs are public: of those, a failure names only the error code. */
+const printable = (response: Response, text: string) => {
+  if (!new URL(response.url).pathname.startsWith("/api/auth/")) return text.slice(0, 300)
+  const code = (() => {
+    try {
+      return JSON.parse(text).code
+    } catch {
+      return undefined
+    }
+  })()
+  return typeof code === "string" && /^[A-Z_]+$/.test(code) ? `code ${code}` : "auth body withheld"
+}
+
 const json = async (response: Response, status: number) => {
   const text = await response.text()
-  assert.equal(response.status, status, `expected ${status}, got ${response.status}: ${text.slice(0, 300)}`)
-  return text === "" ? undefined : JSON.parse(text)
+  if (response.status !== status) {
+    assert.fail(`expected ${status}, got ${response.status}: ${printable(response, text)}`)
+  }
+  if (text === "") return undefined
+  try {
+    return JSON.parse(text)
+  } catch {
+    return assert.fail(`${response.status} is not JSON: ${printable(response, text)}`)
+  }
 }
 
 const sessionCookie = (response: Response) => {
-  const cookie = response.headers
-    .getSetCookie()
-    .map((c) => c.split(";")[0]!)
-    .find((c) => /^(__Secure-)?better-auth\.session_token=/.test(c))
-  assert.ok(cookie, `no session cookie in ${JSON.stringify(response.headers.getSetCookie())}`)
+  const cookies = response.headers.getSetCookie().map((c) => c.split(";")[0]!)
+  const cookie = cookies.find((c) => /^(__Secure-)?better-auth\.session_token=/.test(c))
+  if (!cookie) assert.fail(`no session_token cookie among ${cookies.length} Set-Cookie headers`)
   return { cookie }
 }
 
@@ -128,7 +146,7 @@ await check("create an API key", async () => {
     await request("POST", "/api/auth/api-key/create", { auth: owner!.auth, body: { name: "smoke" } }),
     200,
   )
-  assert.match(created.key, /^art_/)
+  if (typeof created?.key !== "string" || !created.key.startsWith("art_")) assert.fail("no art_ key in the response")
   apiKey = created.key
 })
 

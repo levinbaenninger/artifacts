@@ -400,7 +400,7 @@ The name is deterministic, so the user can create the OAuth app before the first
 
 `deploy.yml`:
 - Triggers: push to `main`; `pull_request` (opened, reopened, synchronize, closed).
-  `concurrency: deploy-${{ github.ref }}`, no cancel.
+  `concurrency` one group per stage (`deploy-pr-<n>` for every PR event, `deploy-prod` for main), no cancel.
 - `STAGE` = `pr-<number>` on PRs, `prod` on main.
 - Every PR job has `if: github.event.pull_request.head.repo.full_name == github.repository`: fork PRs get no deploy.
 - deploy job: setup as above, `pnpm exec alchemy provider check-env`, export `PULL_REQUEST` only when non-empty,

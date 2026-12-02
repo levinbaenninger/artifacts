@@ -8,8 +8,10 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, closed]
 
+# One queue per stage: a PR's deploys and its destroy run in order, never two at once against the same state.
+# The ref differs between a PR's events (refs/pull/<n>/merge, then the base branch on close), so key by PR number.
 concurrency:
-  group: deploy-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('deploy-pr-{0}', github.event.number) || 'deploy-prod' }}
   cancel-in-progress: false
 
 permissions:

@@ -19,11 +19,21 @@ Don't use it for files that belong in the user's repository.
 
 The CLI and `curl` both need the host's web URL and an API key that starts with `art_`.
 
-1. Check that `ARTIFACTS_URL` and `ARTIFACTS_TOKEN` are set, or that `npx @artifacts/cli list` succeeds.
+If `artifacts` isn't on `PATH`, download it from the host. It is one file and needs Node 22.7 or later:
+
+```sh
+mkdir -p ~/.local/bin
+curl -fsSL "$ARTIFACTS_URL/cli/artifacts.mjs" -o ~/.local/bin/artifacts && chmod +x ~/.local/bin/artifacts
+```
+
+If `~/.local/bin` isn't on `PATH` either, run it as `node ~/.local/bin/artifacts`. Never run it through `npx`: the
+CLI is not published to npm.
+
+1. Check that `ARTIFACTS_URL` and `ARTIFACTS_TOKEN` are set, or that `artifacts list` succeeds.
 2. If neither works, ask the user for the URL and for a key from `{url}/settings/keys`. Then store them:
 
 ```sh
-printf %s "$KEY" | npx @artifacts/cli login --url "$URL"
+printf %s "$KEY" | artifacts login --url "$URL"
 ```
 
 Never print the key or write it into a file in the repository.
@@ -33,7 +43,7 @@ Never print the key or write it into a file in the repository.
 Write the content to a file first. Then publish it and read the JSON result:
 
 ```sh
-npx @artifacts/cli publish report.html --source <your agent name> --json
+artifacts publish report.html --source <your agent name> --json
 ```
 
 The result has `id`, `version`, `title`, `kind`, `visibility`, `url`, and `shareUrl`. Give the user the `url`. Keep
@@ -51,7 +61,7 @@ the `id` for later versions.
 Publish to the same id. This adds a version and keeps the history:
 
 ```sh
-npx @artifacts/cli publish report.html --id <id> --source <your agent name> --json
+artifacts publish report.html --id <id> --source <your agent name> --json
 ```
 
 The kind can't change after creation. The title changes only when you pass `--title` or the new content has a
@@ -63,7 +73,7 @@ New artifacts are private. To let anyone with the link read it, publish with `--
 an update:
 
 ```sh
-npx @artifacts/cli publish report.html --id <id> --visibility link --json
+artifacts publish report.html --id <id> --visibility link --json
 ```
 
 Give the user the `shareUrl` from the result. Use `--visibility private` to turn sharing off again.

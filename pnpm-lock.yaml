@@ -344,10 +344,16 @@ importers:
 
   packages/cli:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+    devDependencies:
       '@artifacts/domain':
         specifier: workspace:*
         version: link:../domain
-    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11

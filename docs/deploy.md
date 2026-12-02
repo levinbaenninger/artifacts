@@ -36,6 +36,17 @@ curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
   "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"
 ```
 
+Better Auth accepts exactly the stage's web host as its origin, subdomain included: another Cloudflare account can
+deploy a Worker with the same name, so `artifacts-prod-web.*.workers.dev` would trust it too. Every deploy therefore
+needs `CLOUDFLARE_WORKERS_SUBDOMAIN`. The workflow reads it with the call above before `alchemy deploy`; Alchemy has
+no read-only lookup for it. A deploy by hand sets it itself, or fails naming the variable:
+
+```sh
+CLOUDFLARE_WORKERS_SUBDOMAIN=<subdomain> pnpm exec alchemy deploy --stage <stage>
+```
+
+Renaming the subdomain moves every stage's web host. Redeploy each stage after a rename, or sign-in on it fails.
+
 ### 2. Create the CI API token
 
 **My Profile → API Tokens → Create Token → Create Custom Token.** Under **Permissions**, add these **Account**
@@ -135,4 +146,5 @@ Prod gets no smoke, because it has no email and password sign-in.
 - `BETTER_AUTH_SECRET` and `CONTENT_SIGNING_KEY` are generated per stage and kept in the state store. Losing the store
   rotates them: sessions end and signed content URLs stop working. API keys keep working.
 - To deploy or destroy a stage by hand: `pnpm exec alchemy deploy --stage <stage>` and
-  `pnpm exec alchemy destroy --stage <stage>`.
+  `pnpm exec alchemy destroy --stage <stage>`. A deploy needs `CLOUDFLARE_WORKERS_SUBDOMAIN` (step 1), and any stage
+  other than `prod` also needs `SIGNUP_INVITE_CODE`. Destroy needs neither.

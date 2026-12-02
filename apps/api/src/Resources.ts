@@ -25,6 +25,19 @@ export const Content = Effect.gen(function* () {
 /** Deterministic, so api can trust the web host before web exists. [S2] */
 export const webName = (stage: string) => `artifacts-${stage.replaceAll("_", "-")}-web`
 
+/**
+ * The account's workers.dev subdomain. Alchemy has no read-only lookup for it, so a deploy passes it in. Pinning it
+ * keeps another account's Worker of the same name from counting as our web origin.
+ */
+const WorkersSubdomain = Config.schema(
+  Schema.String.check(Schema.isPattern(/^[a-z0-9-]+$/)),
+  "CLOUDFLARE_WORKERS_SUBDOMAIN",
+)
+
+/** A deployed stage's web host, the one host Better Auth accepts as its own origin there. [S2] */
+export const deployedWebHost = (stage: string) =>
+  WorkersSubdomain.pipe(Config.map((subdomain) => `${webName(stage)}.${subdomain}.workers.dev`))
+
 /** The api Worker's props but `main`. `env` holds exactly the keys `env.d.ts` declares. */
 export const apiProps = Effect.gen(function* () {
   const { stage } = yield* Stack
@@ -43,7 +56,7 @@ export const apiProps = Effect.gen(function* () {
       CONTENT_SIGNING_KEY: (yield* SigningKey).text,
       CONTENT_URL: content.url.as<string>(),
       AUTH_PROTOCOL: dev ? "http" : "https", // [S5]
-      AUTH_ALLOWED_HOSTS: dev ? "localhost:*,127.0.0.1:*" : `${webName(stage)}.*.workers.dev`,
+      AUTH_ALLOWED_HOSTS: dev ? "localhost:*,127.0.0.1:*" : deployedWebHost(stage),
       AUTH_MODE: prod ? "github" : "password", // [S4]
       SIGNUP_ALLOWED_EMAILS: Config.String("SIGNUP_ALLOWED_EMAILS").pipe(Config.withDefault(dev ? "*" : "")),
       // A deployed password stage cannot prove who owns an email, so sign-up there also needs the invite code.

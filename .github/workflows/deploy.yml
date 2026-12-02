@@ -42,6 +42,16 @@ jobs:
             echo "::error::prod signs in with GitHub only; set GH_OAUTH_CLIENT_ID and GH_OAUTH_CLIENT_SECRET"
             exit 1
           fi
+      # The api trusts exactly its web host on this account's workers.dev subdomain.
+      - name: find the workers.dev subdomain
+        run: |
+          subdomain=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" |
+            jq -er '.result.subdomain // empty') || {
+            echo "::error::could not read the account's workers.dev subdomain; see docs/deploy.md step 1"
+            exit 1
+          }
+          echo "CLOUDFLARE_WORKERS_SUBDOMAIN=$subdomain" >> "$GITHUB_ENV"
       - run: pnpm exec alchemy deploy --stage prod --yes --no-input
 
   pr:
@@ -79,13 +89,20 @@ jobs:
           echo "SMOKE_RUN=$run" >> "$GITHUB_ENV"
           echo "SIGNUP_ALLOWED_EMAILS=$ALLOWED_EMAILS,smoke-$run-owner@example.com,smoke-$run-other@example.com" >> "$GITHUB_ENV"
       - run: pnpm exec alchemy provider check-env
-      - run: pnpm exec alchemy deploy --stage "$STAGE" --yes --no-input
-      - name: find the preview URL
+      # The api trusts exactly its web host on this account's workers.dev subdomain.
+      - name: find the workers.dev subdomain
         run: |
           subdomain=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" |
-            jq -er .result.subdomain)
-          url="https://artifacts-$STAGE-web.$subdomain.workers.dev"
+            jq -er '.result.subdomain // empty') || {
+            echo "::error::could not read the account's workers.dev subdomain; see docs/deploy.md step 1"
+            exit 1
+          }
+          echo "CLOUDFLARE_WORKERS_SUBDOMAIN=$subdomain" >> "$GITHUB_ENV"
+      - run: pnpm exec alchemy deploy --stage "$STAGE" --yes --no-input
+      - name: wait for the preview
+        run: |
+          url="https://artifacts-$STAGE-web.$CLOUDFLARE_WORKERS_SUBDOMAIN.workers.dev"
           echo "WEB_URL=$url" >> "$GITHUB_ENV"
           timeout 180 bash -c "until curl -fsS '$url/api/config'; do sleep 3; done"
       # No CONTENT_SIGNING_KEY here, so the smoke skips its expired-URL check.

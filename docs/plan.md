@@ -344,7 +344,7 @@ export default Alchemy.Stack("artifacts", { providers: Layer.mergeAll(Cloudflare
         DB: db, BUCKET: bucket, BETTER_AUTH_SECRET: authSecret.text, CONTENT_SIGNING_KEY: signingKey.text,
         CONTENT_URL: content.url.as<string>(),
         AUTH_PROTOCOL: dev ? "http" : "https",                                                    // S5
-        AUTH_ALLOWED_HOSTS: dev ? "localhost:*,127.0.0.1:*" : `${webName}.*.workers.dev`,          // S2
+        AUTH_ALLOWED_HOSTS: dev ? "localhost:*,127.0.0.1:*" : `${webName}.${CLOUDFLARE_WORKERS_SUBDOMAIN}.workers.dev`, // S2
         AUTH_MODE: prod ? "github" : "password",                                                  // S4
         SIGNUP_ALLOWED_EMAILS: Config.String("SIGNUP_ALLOWED_EMAILS").pipe(Config.withDefault(dev ? "*" : "")), // "*" = open
         ...(prod ? { GITHUB_CLIENT_ID: Config.Redacted("GH_OAUTH_CLIENT_ID"), GITHUB_CLIENT_SECRET: Config.Redacted("GH_OAUTH_CLIENT_SECRET") } : {}),

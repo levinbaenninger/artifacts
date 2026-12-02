@@ -110,7 +110,13 @@ Then **Generate a new client secret**. Keep the client ID and the secret for ste
 
 ### 5. Create the environments and add their secrets
 
-Create `production`, which only `main` may deploy to, and `preview`:
+Create `production`, which only `main` may deploy to, and `preview`. In a private repository, environments and their
+secrets need GitHub Pro, Team or Enterprise; on GitHub Free a private repository has neither, and this split does not
+exist.
+
+The `main`-only branch policy is what keeps PR code out of `production`. A same-repo PR can edit `deploy.yml` to ask
+for `environment: production`, and the policy refuses it, because a PR runs on `refs/pull/<n>/merge`, not `main`. Do
+not skip it.
 
 ```sh
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
@@ -122,7 +128,7 @@ gh api -X PUT "repos/$repo/environments/preview"
 ```
 
 To also approve each prod deploy by hand, add required reviewers. This PUT replaces the environment's settings, so it
-repeats the branch policy. Required reviewers need a public repository or a paid plan.
+repeats the branch policy. In a private repository, required reviewers need GitHub Enterprise.
 
 ```sh
 gh api -X PUT "repos/$repo/environments/production" --input - <<JSON

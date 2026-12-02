@@ -14,6 +14,12 @@ const run = process.env.SMOKE_RUN ?? `${Date.now()}`
 // Random and never printed: on a deployed stage the run id is in public CI logs.
 const password = crypto.randomUUID()
 const local = ["localhost", "127.0.0.1"].includes(new URL(base).hostname)
+// A malformed header value makes Headers throw an error that quotes it, so check it first and never print it.
+const inviteCode = process.env.SIGNUP_INVITE_CODE || undefined
+if (inviteCode !== undefined && !/^[\x21-\x7e]{1,256}$/.test(inviteCode)) {
+  console.error("SIGNUP_INVITE_CODE must be 1 to 256 printable ASCII characters, without spaces or line breaks")
+  process.exit(2)
+}
 
 const results: Array<boolean> = []
 const check = async (name: string, body: () => Promise<void>) => {
@@ -84,7 +90,7 @@ const signUp = async (who: string) => {
   const email = `smoke-${run}-${who}@example.com`
   const response = await request("POST", "/api/auth/sign-up/email", {
     body: { email, password, name: who },
-    headers: process.env.SIGNUP_INVITE_CODE ? { "x-invite-code": process.env.SIGNUP_INVITE_CODE } : {},
+    headers: inviteCode === undefined ? {} : { "x-invite-code": inviteCode },
   })
   await json(response, 200)
   return { email, auth: sessionCookie(response) }

@@ -5,6 +5,7 @@
   "scripts": {
     "prepare": "vp config --no-agent",
     "dev": "alchemy dev",
+    "smoke": "node scripts/smoke.ts",
     "ready": "vp run check && vp test && vp run -r build"
   },
   "devDependencies": {

@@ -429,7 +429,8 @@ Each unit is done only when its checks pass as written. A check that cannot be r
   for Markdown, rendered HTML; the response has the §6 headers and no `Set-Cookie`; tampered, expired and unsigned URLs
   → 403 or 400; a second user gets 404 on `artifacts.get`, `publishVersion`, `update`, `remove` and on `share.get`
   for a private artifact; after `visibility: "link"` an anonymous `share.get` is 200 and carries no `ownerId`;
-  6 MiB content → 413; `remove` → 204 and the old content URL → 404; `Origin: https://evil.example` on sign-in → 403.
+  6 MiB of UTF-8 content (3 Mi two-byte characters, under the schema's UTF-16 length cap) → 413, while 6 MiB of
+  ASCII → 400 from the schema; `remove` → 204 and the old content URL → 404; `Origin: https://evil.example` on sign-in → 403.
 - Unit tests for `Publisher` SQL against the dev D1 are part of smoke; no mocked D1.
 
 **U2. Web (worktree B, parallel with U1).** First step: an `effect/ui` component mounts and renders inside

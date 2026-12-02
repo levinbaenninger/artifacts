@@ -15,6 +15,18 @@ export ARTIFACTS_URL=https://artifacts.example.com   # the web URL, no /api
 export ARTIFACTS_TOKEN=art_...
 ```
 
+## Install the CLI
+
+The host serves the CLI as one file that needs Node 22.7 or later and nothing else. Download it from the host itself:
+
+```sh
+mkdir -p ~/.local/bin
+curl -fsSL "$ARTIFACTS_URL/cli/artifacts.mjs" -o ~/.local/bin/artifacts && chmod +x ~/.local/bin/artifacts
+```
+
+If `~/.local/bin` isn't on `PATH`, run it as `node ~/.local/bin/artifacts`. To skip the install, use the curl recipe
+below.
+
 ## Publish with the CLI
 
 `ARTIFACTS_URL` and `ARTIFACTS_TOKEN` are enough. To store them instead, run `artifacts login`, which reads the key
@@ -22,13 +34,13 @@ from stdin or a prompt, checks it, and writes `~/.config/artifacts/config.json` 
 (`$XDG_CONFIG_HOME/artifacts/config.json` when that is set). The environment variables win over the file.
 
 ```sh
-npx @artifacts/cli publish report.html --json                 # create; prints id, version and URLs
-npx @artifacts/cli publish report.html --id <id> --json       # new version of an existing artifact
-cat notes.md | npx @artifacts/cli publish - --kind markdown   # from stdin
-npx @artifacts/cli publish report.html --visibility link      # anyone with the share URL can read it
-npx @artifacts/cli list --json
-npx @artifacts/cli open <id> --print
-printf %s "$ARTIFACTS_TOKEN" | npx @artifacts/cli login --url "$ARTIFACTS_URL"
+artifacts publish report.html --json                 # create; prints id, version and URLs
+artifacts publish report.html --id <id> --json       # new version of an existing artifact
+cat notes.md | artifacts publish - --kind markdown   # from stdin
+artifacts publish report.html --visibility link      # anyone with the share URL can read it
+artifacts list --json
+artifacts open <id> --print
+printf %s "$ARTIFACTS_TOKEN" | artifacts login --url "$ARTIFACTS_URL"
 ```
 
 | command | what it does |

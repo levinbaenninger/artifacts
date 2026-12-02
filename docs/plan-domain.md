@@ -99,7 +99,7 @@ Object classes and a backfill Workflow; an artifact uses up to five objects.
 ```ts
 // CurrentActor.context.ts, Session.middleware.ts
 export class CurrentActor extends Domain.RequestContext<CurrentActor>()("Artifacts/CurrentActor", Schema.Struct({ userId: UserId })) {}
-export class Unauthorized extends Schema.TaggedError<Unauthorized>()("Unauthorized", {}) {}
+export class Unauthorized extends Schema.TaggedError<Unauthorized, { readonly brand: unique symbol }>()("Unauthorized", {}) {}
 export class Session extends RpcMiddleware.Service<Session, { provides: CurrentActor }>()("Artifacts/Session", { error: Unauthorized }) {}
 // Artifact/Content.ts: bytes already stored outside the model, named by their digest
 export const Blob = { sha256: Sha256, sizeBytes: Schema.Int } as const
@@ -206,6 +206,7 @@ export type LibraryChange =                           // seq: the event's place 
   | { readonly _tag: "Patch"; readonly seq: number; readonly id: ArtifactId; readonly at: number
       readonly set: Partial<Pick<typeof LibraryRow.Type, "title" | "visibility" | "latestVersion">> }
   | { readonly _tag: "Remove"; readonly seq: number; readonly id: ArtifactId }
+/** @effect-expect-leaking RuntimeContext  (both methods need it: a binding resolves per call) */
 export class LibraryStore extends Context.Service<LibraryStore, {
   readonly apply: (changes: ReadonlyArray<LibraryChange>) => Effect.Effect<void, never, RuntimeContext>
   readonly ownedBy: (ownerId: UserId, page: Domain.Query.PageRequest) => Effect.Effect<Domain.Query.Page<typeof LibraryRow.Type>, never, RuntimeContext>
@@ -241,6 +242,9 @@ export const ArtifactsHandlers = Layer.mergeAll(ArtifactDetailLive, SharedArtifa
 - `SharedArtifact`: refused while private, readable after `link`, emits `VersionShared`, gone after delete.
   `MyArtifacts`: the owner's rows newest first, another user's left out, a second page, empty after delete.
 - Delete: `ArtifactDeleted`, both views gone, `BlobStore.removeAll` called with the id.
+- `Story.view` reads a view's state without its `validate`, so the refusals (`ArtifactDetail` for another user,
+  `SharedArtifact` while private) and following a returned cursor run in the same file through
+  `OwnerApi.clientInProcess` and `ShareApi.clientInProcess`, over `Domain.InMemory`.
 
 `apps/api/test/PublicApi.test.ts`: the real public handlers over `Domain.InMemory`, the memory stores, a memory
 `Blobs` and a fixed `CurrentUser`: the status table of smoke's artifact checks, without workerd.

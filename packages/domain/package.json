@@ -3,9 +3,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
   },
   "dependencies": {
+    "@alchemy.run/domain": "catalog:",
+    "alchemy": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

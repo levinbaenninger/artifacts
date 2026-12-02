@@ -74,7 +74,7 @@ class SignInWithGithub extends Command.Service<SignInWithGithub>()("web/SignInWi
 
 const SignInPageNoDeps = Html.component({
   name: "SignInPage",
-  props: Schema.Struct({ next: Schema.optional(Schema.String), invite: Schema.optional(Schema.String) }),
+  props: Schema.Struct({ next: Schema.optional(Schema.String) }),
   model: Schema.Struct({
     mode: Mode,
     name: Schema.String,
@@ -86,13 +86,12 @@ const SignInPageNoDeps = Html.component({
   message: SignInMessage,
   queries: { config: { query: GetConfig, args: () => ({}) } },
 }).make({
-  // An invite link (`/sign-in?invite=<code>`) is for someone without an account yet.
-  init: ($) => ({
-    mode: $.props.invite === undefined ? ("signIn" as const) : ("signUp" as const),
+  init: () => ({
+    mode: "signIn" as const,
     name: "",
     email: "",
     password: Redacted.make(""),
-    invite: $.props.invite ?? "",
+    invite: "",
     error: null,
   }),
   update: {

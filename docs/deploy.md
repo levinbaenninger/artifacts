@@ -122,9 +122,15 @@ Set `DEPLOY_ENABLED` last. The next push to `main` deploys prod; the next push t
 ## Signing up on a PR preview
 
 A reviewer needs an email in `SIGNUP_ALLOWED_EMAILS` and the invite code. Open
-`https://artifacts-pr-<n>-web.<subdomain>.workers.dev/sign-in?invite=<code>`: the page opens on **Create account**
-with the code filled in. The code also works typed into the form's **Invite code** field. A wrong or missing code
-is refused with `INVITE_REQUIRED` before the email is looked at.
+`https://artifacts-pr-<n>-web.<subdomain>.workers.dev/sign-in`, switch to **Create account** and type the code into
+the **Invite code** field. The page never reads the code from the URL, so hand it over in a private message, not as
+a link: a link puts it in browser history and request logs. A wrong or missing code is refused with
+`INVITE_REQUIRED` before the email is looked at.
+
+The code is one secret shared by every trusted reviewer, and previews do not verify that an allow-listed email
+belongs to whoever signs up with it. Anyone who holds the code can register any allow-listed email that has no
+account on that preview yet, another reviewer's included. Give the code only to people you would trust with each
+other's preview accounts. Prod is not affected: it signs in with GitHub only.
 
 Over HTTP, send the code as the `x-invite-code` header on `POST /api/auth/sign-up/email`.
 

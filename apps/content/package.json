@@ -3,6 +3,11 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@artifacts/domain": "workspace:*"
+    "@artifacts/domain": "workspace:*",
+    "marked": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "vite-plus": "catalog:"
   }
 }

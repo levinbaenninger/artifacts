@@ -7,25 +7,14 @@ import {
   HttpApiSchema,
   HttpApiSecurity,
 } from "effect/http-api"
+import { ArtifactId } from "./Artifact/Artifact.id.ts"
+import { Kind, MAX_CONTENT_BYTES, Sha256, Source, Title, Version, Visibility } from "./Artifact/Content.ts"
+import { UserId } from "./User.id.ts"
 
-export const ArtifactId = Schema.String.check(Schema.isPattern(/^[a-z0-9]{16}$/)).pipe(Schema.brand("ArtifactId"))
-export type ArtifactId = typeof ArtifactId.Type
-export const UserId = Schema.String.check(Schema.isMinLength(1)).pipe(Schema.brand("UserId"))
-export type UserId = typeof UserId.Type
-export const Version = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("Version"))
-export type Version = typeof Version.Type
-export const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).pipe(Schema.brand("Sha256"))
-export type Sha256 = typeof Sha256.Type
-export const Kind = Schema.Literals(["html", "markdown"])
-export type Kind = typeof Kind.Type
-export const Visibility = Schema.Literals(["private", "link"])
-export type Visibility = typeof Visibility.Type
+export { ArtifactId, Kind, MAX_CONTENT_BYTES, Sha256, Source, Title, UserId, Version, Visibility }
 
 /** Cap on `content`: UTF-16 length in the schema (400), UTF-8 bytes in the handler (413). */
-export const MAX_CONTENT_BYTES = 5 * 1024 * 1024
 export const Content = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_CONTENT_BYTES))
-export const Title = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
-export const Source = Schema.String.check(Schema.isMaxLength(64)) // free text: "claude-code", "codex", ...
 const EpochMillis = Schema.Int
 
 export class Artifact extends Schema.Class<Artifact>("Artifact")({

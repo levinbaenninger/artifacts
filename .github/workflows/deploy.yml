@@ -56,6 +56,7 @@ jobs:
       STAGE: pr-${{ github.event.number }}
       # Feeds GitHub.GitHubEnv.pr, which declares the preview comment.
       PULL_REQUEST: ${{ github.event.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       ALLOWED_EMAILS: ${{ vars.SIGNUP_ALLOWED_EMAILS }}
     steps:
       - uses: actions/checkout@v5

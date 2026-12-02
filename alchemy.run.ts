@@ -61,11 +61,13 @@ export default Alchemy.Stack(
     // Only a PR deploy exports PULL_REQUEST, so dev and prod never ask for a GitHub token. Same id: updated in place.
     const github = yield* GitHub.GitHubEnv
     if (github?.pr !== undefined) {
+      // GITHUB_SHA is the PR's merge commit; HEAD_SHA is the commit the author pushed.
+      const sha = yield* Config.String("HEAD_SHA").pipe(Config.withDefault(github.sha))
       yield* GitHub.Comment("PreviewComment", {
         owner: github.owner,
         repository: github.repository,
         issueNumber: github.pr,
-        body: Output.interpolate`Preview of \`${github.sha.slice(0, 7)}\`: ${web.url}`,
+        body: Output.interpolate`Preview of \`${sha.slice(0, 7)}\`: ${web.url}`,
       })
     }
     return { web: web.url, content: content.url, stage }

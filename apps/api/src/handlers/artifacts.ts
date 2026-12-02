@@ -3,6 +3,7 @@ import type { ArtifactHead } from "@artifacts/domain/Artifact/ArtifactDetail.vie
 import { BlobSweep } from "@artifacts/domain/Library/BlobSweep.projection"
 import { Library } from "@artifacts/domain/Library/Library.projection"
 import { OwnerApi } from "@artifacts/domain/OwnerApi.api"
+import { ShareApi } from "@artifacts/domain/ShareApi.api"
 import { DateTime, Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Blobs, contentLink, encode, newArtifactId } from "../Blobs.ts"
@@ -140,6 +141,12 @@ export const ArtifactsLive = HttpApiBuilder.group(
         }
         if (payload.visibility !== undefined) {
           last = yield* domain.ChangeVisibility(id, { visibility: payload.visibility }).pipe(refused(id))
+          // A revoked link stops serving before we answer. Not found is the expected answer once it is private.
+          const anyone = yield* ShareApi.clientInProcess
+          yield* anyone.SharedArtifact.get(id, { atLeast: last }).pipe(
+            Effect.catchTag("ArtifactNotFound", () => Effect.void),
+            Effect.orDie,
+          )
         }
         if (last !== undefined) yield* Library.caughtUp(last).pipe(Effect.orDie)
         return yield* ownerView(domain, id, last ? { atLeast: last } : {}).pipe(

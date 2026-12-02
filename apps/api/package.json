@@ -1,0 +1,8 @@
+{
+  "name": "@artifacts/api",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@artifacts/domain": "workspace:*"
+  }
+}

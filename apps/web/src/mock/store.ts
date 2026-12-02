@@ -25,6 +25,8 @@ export interface StoredKey {
 export interface MockState {
   session: { readonly email: string; readonly name: string } | null
   authMethod: "password" | "github"
+  /** Lifetime of a signed content link; the real api uses 600. */
+  ttlSeconds?: number
   signUpOpen: boolean
   readonly artifacts: Array<StoredArtifact>
   readonly keys: Array<StoredKey>

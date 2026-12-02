@@ -377,7 +377,7 @@ const ArtifactPageNoDeps = Html.component({
               .children("Open ↗"),
           ),
         ),
-        h.div.class(cn("flex h-[calc(100dvh-15rem)] transition-opacity", waiting && "opacity-60")).children(
+        h.div.class(cn("flex h-[calc(100dvh-17rem)] transition-opacity", waiting && "opacity-60")).children(
           ContentFrame(h, {
             key: `${view.content.version}:${model.frameReloads}`,
             props: { initialUrl: view.content.url, title: artifact.title },

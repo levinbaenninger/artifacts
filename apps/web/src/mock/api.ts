@@ -4,8 +4,6 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { type MockState, type StoredArtifact, save } from "./store.ts"
 
-const TTL_MS = D.ContentUrl.TTL_SECONDS * 1000
-
 // Not a real digest: the mock only needs 64 stable hex characters.
 const fakeSha = (content: string) => {
   let h = 0x811c9dc5
@@ -30,13 +28,13 @@ const renderMarkdown = (md: string) =>
     )
     .join("")
 
-const contentLink = (a: StoredArtifact, version: number) => {
+const contentLink = (a: StoredArtifact, version: number, ttlSeconds: number) => {
   const stored = a.versions.find((v) => v.version === version)!
   const html = a.kind === "html" ? stored.content : renderMarkdown(stored.content)
   return new D.ContentLink({
     version: D.Version.make(version),
     url: `data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
-    expiresAt: Date.now() + TTL_MS,
+    expiresAt: Date.now() + ttlSeconds * 1000,
   })
 }
 
@@ -52,7 +50,7 @@ const toArtifact = (a: StoredArtifact) =>
     updatedAt: a.updatedAt,
   })
 
-const toView = (a: StoredArtifact, version = a.versions.length) =>
+const toView = (a: StoredArtifact, ttlSeconds: number, version = a.versions.length) =>
   new D.ArtifactView({
     artifact: toArtifact(a),
     versions: a.versions
@@ -67,7 +65,7 @@ const toView = (a: StoredArtifact, version = a.versions.length) =>
           }),
       )
       .reverse(),
-    content: contentLink(a, version),
+    content: contentLink(a, version, ttlSeconds),
   })
 
 const newId = () =>
@@ -75,6 +73,7 @@ const newId = () =>
 
 /** The frozen contract served in the browser over `state`, as a fetch-shaped handler. */
 export const makeApiHandler = (state: MockState) => {
+  const ttl = () => state.ttlSeconds ?? D.ContentUrl.TTL_SECONDS
   const find = (id: D.ArtifactId): Effect.Effect<StoredArtifact, D.ArtifactNotFound> => {
     const a = state.artifacts.find((x) => x.id === id)
     return a === undefined ? Effect.fail(new D.ArtifactNotFound({ id })) : Effect.succeed(a)
@@ -131,10 +130,12 @@ export const makeApiHandler = (state: MockState) => {
             versions: [{ version: 1, content: payload.content, source: payload.source ?? null, createdAt: now }],
           }
           state.artifacts.push(a)
-          return toView(a)
+          return toView(a, ttl())
         }),
       get: ({ params, query }) =>
-        find(params.id).pipe(Effect.flatMap((a) => Effect.map(atVersion(a, query.version), (v) => toView(a, v)))),
+        find(params.id).pipe(
+          Effect.flatMap((a) => Effect.map(atVersion(a, query.version), (v) => toView(a, ttl(), v))),
+        ),
       publishVersion: ({ params, payload }) =>
         find(params.id).pipe(
           Effect.flatMap((a) =>
@@ -148,7 +149,7 @@ export const makeApiHandler = (state: MockState) => {
               })
               a.updatedAt = now
               if (payload.title !== undefined) a.title = payload.title
-              return toView(a)
+              return toView(a, ttl())
             }),
           ),
         ),
@@ -159,7 +160,7 @@ export const makeApiHandler = (state: MockState) => {
               if (payload.title !== undefined) a.title = payload.title
               if (payload.visibility !== undefined) a.visibility = payload.visibility
               a.updatedAt = Date.now()
-              return toView(a)
+              return toView(a, ttl())
             }),
           ),
         ),
@@ -178,7 +179,7 @@ export const makeApiHandler = (state: MockState) => {
         ),
         Effect.flatMap((a) =>
           Effect.map(atVersion(a, query.version), (version) => {
-            const view = toView(a, version)
+            const view = toView(a, ttl(), version)
             return new D.ShareView({
               id: view.artifact.id,
               title: view.artifact.title,

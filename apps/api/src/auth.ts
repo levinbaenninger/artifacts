@@ -1,7 +1,6 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2"
 import { betterAuth } from "better-auth"
 import { APIError } from "better-auth/api"
-import { env } from "cloudflare:workers"
 import { drizzle } from "drizzle-orm/d1"
 import { authPlugins } from "./authPlugins.ts"
 import { authTables, relations } from "./db/schema.ts"
@@ -38,4 +37,4 @@ const make = (e: Cloudflare.Env) => {
 export type Auth = ReturnType<typeof make>
 let cached: Auth | undefined
 /** Built on first use inside a request, once per isolate. Every direct `auth.api.*` call must pass `headers`. [S2] */
-export const getAuth = (): Auth => (cached ??= make(env))
+export const getAuth = (env: Cloudflare.Env): Auth => (cached ??= make(env))

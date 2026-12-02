@@ -7,12 +7,12 @@ import {
   Version,
 } from "@artifacts/domain"
 import type { CreateArtifact, Kind, PublishVersion, UpdateArtifact, UserId } from "@artifacts/domain"
-import { env } from "cloudflare:workers"
 import { and, eq } from "drizzle-orm"
 import { Clock, Context, Effect, Layer } from "effect"
 import { Artifacts } from "./Artifacts.ts"
 import { Db } from "./db/Db.ts"
 import { artifact } from "./db/schema.ts"
+import { RuntimeEnv } from "./RuntimeEnv.ts"
 
 const contentTypes: Record<Kind, string> = {
   html: "text/html; charset=utf-8",
@@ -57,6 +57,7 @@ export class Publisher extends Context.Service<
     Effect.gen(function* () {
       const db = yield* Db
       const artifacts = yield* Artifacts
+      const runtimeEnv = yield* RuntimeEnv
 
       const encode = (content: string) => {
         const bytes = new TextEncoder().encode(content)
@@ -68,7 +69,7 @@ export class Publisher extends Context.Service<
       const store = Effect.fn("Publisher.store")(function* (id: ArtifactId, kind: Kind, bytes: Uint8Array) {
         const sha256 = hex(yield* Effect.promise(() => crypto.subtle.digest("SHA-256", bytes)))
         yield* Effect.promise(() =>
-          env.BUCKET.put(objectKey(id, sha256), bytes, { httpMetadata: { contentType: contentTypes[kind] } }),
+          runtimeEnv().BUCKET.put(objectKey(id, sha256), bytes, { httpMetadata: { contentType: contentTypes[kind] } }),
         )
         return { sha256, sizeBytes: bytes.byteLength }
       })
@@ -88,6 +89,7 @@ export class Publisher extends Context.Service<
         }: { readonly source: string | undefined; readonly title: string | undefined; readonly now: number },
         first: ReadonlyArray<D1PreparedStatement> = [],
       ) {
+        const env = runtimeEnv()
         const results = yield* Effect.promise(() =>
           env.DB.batch<{ latest_version: number }>([
             ...first,
@@ -119,10 +121,12 @@ export class Publisher extends Context.Service<
           const id = newArtifactId()
           const blob = yield* store(id, input.kind, bytes)
           const now = yield* Clock.currentTimeMillis
-          const insert = env.DB.prepare(
-            `INSERT INTO artifact (id, owner_id, title, kind, visibility, latest_version, created_at, updated_at)
+          const insert = runtimeEnv()
+            .DB.prepare(
+              `INSERT INTO artifact (id, owner_id, title, kind, visibility, latest_version, created_at, updated_at)
                VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?6)`,
-          ).bind(id, owner, input.title, input.kind, input.visibility ?? "private", now)
+            )
+            .bind(id, owner, input.title, input.kind, input.visibility ?? "private", now)
           yield* commit(owner, id, blob, { source: input.source, title: undefined, now }, [insert]).pipe(
             Effect.catchTags({ ArtifactNotFound: Effect.die, PublishConflict: Effect.die }),
           )
@@ -156,11 +160,12 @@ export class Publisher extends Context.Service<
             .returning({ id: artifact.id })
             .pipe(Effect.orDie)
           if (rows.length === 0) return yield* new ArtifactNotFound({ id })
+          const bucket = runtimeEnv().BUCKET
           yield* Effect.promise(async () => {
             let cursor: string | undefined
             do {
-              const page = await env.BUCKET.list({ prefix: `artifacts/${id}/`, ...(cursor ? { cursor } : {}) })
-              if (page.objects.length > 0) await env.BUCKET.delete(page.objects.map((o) => o.key))
+              const page = await bucket.list({ prefix: `artifacts/${id}/`, ...(cursor ? { cursor } : {}) })
+              if (page.objects.length > 0) await bucket.delete(page.objects.map((o) => o.key))
               cursor = page.truncated ? page.cursor : undefined
             } while (cursor)
           })

@@ -10,11 +10,11 @@ import {
   VersionNotFound,
 } from "@artifacts/domain"
 import type { ArtifactId, UserId, Version } from "@artifacts/domain"
-import { env } from "cloudflare:workers"
 import { desc, eq } from "drizzle-orm"
 import { Clock, Context, Effect, Layer, Schema } from "effect"
 import { Db } from "./db/Db.ts"
 import { artifact, artifactVersion } from "./db/schema.ts"
+import { RuntimeEnv } from "./RuntimeEnv.ts"
 
 const decodeArtifact = Schema.decodeUnknownEffect(Artifact)
 const decodeArtifacts = Schema.decodeUnknownEffect(Schema.Array(Artifact))
@@ -42,6 +42,7 @@ export class Artifacts extends Context.Service<
     Artifacts,
     Effect.gen(function* () {
       const db = yield* Db
+      const runtimeEnv = yield* RuntimeEnv
 
       const visible = Effect.fn("Artifacts.visible")(function* (
         id: ArtifactId,
@@ -65,6 +66,7 @@ export class Artifacts extends Context.Service<
           .pipe(Effect.flatMap(decodeVersions), Effect.orDie)
 
       const link = Effect.fn("Artifacts.link")(function* (a: Artifact, v: ArtifactVersion) {
+        const env = runtimeEnv()
         const exp = Math.floor((yield* Clock.currentTimeMillis) / 1000) + ContentUrl.TTL_SECONDS
         const claims = { artifactId: a.id, version: v.version, kind: a.kind, sha256: v.sha256, exp }
         const path = yield* Effect.promise(() => ContentUrl.sign(env.CONTENT_SIGNING_KEY, claims))

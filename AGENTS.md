@@ -1,0 +1,32 @@
+# artifacts
+
+Provider-neutral artifact host. Agents publish HTML or Markdown over HTTP with an API key; owners view, version and
+share. The spec is [docs/plan.md](docs/plan.md); research behind it is in [docs/research/](docs/research/), decisions
+in [docs/adr/](docs/adr/).
+
+## Commands
+
+Node and pnpm come from Vite+ (`vp`). Do not install them another way.
+
+| command                              | what it does                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| `vp install`                         | install the workspace                                                    |
+| `vp run check`                       | format, lint, type check and Effect diagnostics (`effect-tsgo vp check`) |
+| `vp exec effect-tsgo vp check --fix` | the same, applying fixes                                                 |
+| `vp test`                            | Vitest across the workspace                                              |
+| `vp run -r build`                    | build every package that has a `build` script                            |
+
+Always run `vp run check`, never bare `vp check`. The lint config loads the Effect preset, which only the
+`effect-tsgo` wrapper can resolve; bare `vp check` fails with `Unknown plugin: 'effecttsgo'`. The pre-commit hook
+runs `vp staged`, which goes through the wrapper too.
+
+## Layout
+
+- `packages/domain`: the frozen HttpApi contract (`Api.ts`), access policy (`Policy.ts`) and signed content URLs
+  (`ContentUrl.ts`). No Cloudflare, no DOM. Changing `Api.ts` needs a PR of its own.
+- `packages/cli`: the `artifacts` CLI, built with `vp pack`.
+- `apps/api`, `apps/content`: Cloudflare Workers. `apps/web`: the SPA.
+- Internal packages export source (`"exports": { ".": "./src/index.ts" }`) and are consumed as `workspace:*`.
+- Versions are pinned in the `pnpm-workspace.yaml` catalog. Bump `vite-plus` and `@effect/tsgo` together; the
+  support matrix is exact.
+- Tests import from `vite-plus/test`, not `vitest`.

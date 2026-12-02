@@ -2,14 +2,27 @@
   "name": "@artifacts/web",
   "private": true,
   "type": "module",
+  "imports": {
+    "#ui/*": "./src/ui/*.ts",
+    "#lib/*": "./src/lib/*.ts"
+  },
   "scripts": {
     "dev": "vp dev",
-    "build": "vp build"
+    "dev:mock": "vp dev --mode mock",
+    "build": "vp build",
+    "rewrite-imports": "node scripts/rewrite-ui-kit-imports.ts"
   },
   "dependencies": {
-    "@artifacts/domain": "workspace:*"
+    "@artifacts/domain": "workspace:*",
+    "@better-auth/api-key": "catalog:",
+    "better-auth": "catalog:",
+    "effect": "catalog:",
+    "tailwind-merge": "catalog:"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "catalog:",
+    "@types/node": "catalog:",
+    "tailwindcss": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

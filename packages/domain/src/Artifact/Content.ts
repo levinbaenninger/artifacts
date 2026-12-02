@@ -13,3 +13,6 @@ export type Visibility = typeof Visibility.Type
 export const MAX_CONTENT_BYTES = 5 * 1024 * 1024
 export const Title = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
 export const Source = Schema.String.check(Schema.isMaxLength(64)) // free text: "claude-code", "codex", ...
+
+/** Bytes already stored outside the model, named by their digest. The model never sees the bytes. */
+export const Blob = { sha256: Sha256, sizeBytes: Schema.Int } as const

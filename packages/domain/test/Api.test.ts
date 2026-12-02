@@ -79,7 +79,7 @@ const call = async (method: string, path: string, body?: unknown) => {
   return { status: res.status, tag: text.startsWith("{") ? (JSON.parse(text) as { _tag?: string })._tag : undefined }
 }
 
-// [method, path, body, status, error _tag] — the S10 table from the runtime spike.
+// [method, path, body, status, error _tag]: the S10 table from the runtime spike, plus non-finite versions.
 const table: ReadonlyArray<readonly [string, string, unknown, number, string | undefined]> = [
   ["GET", "/api/me", undefined, 200, undefined],
   ["GET", "/api/artifacts", undefined, 200, undefined],
@@ -87,6 +87,9 @@ const table: ReadonlyArray<readonly [string, string, unknown, number, string | u
   ["POST", "/api/artifacts", { title: "", kind: "pdf", content: "" }, 400, undefined],
   ["GET", `/api/artifacts/${id}?version=1`, undefined, 200, undefined],
   ["GET", `/api/artifacts/${id}?version=0`, undefined, 400, undefined],
+  ["GET", `/api/artifacts/${id}?version=Infinity`, undefined, 400, undefined],
+  ["GET", `/api/artifacts/${id}?version=NaN`, undefined, 400, undefined],
+  ["GET", `/api/artifacts/${id}?version=1.5`, undefined, 400, undefined],
   ["GET", "/api/artifacts/NOT-AN-ID", undefined, 400, undefined],
   ["GET", "/api/artifacts/zzzzzzzzzzzzzzzz", undefined, 404, "ArtifactNotFound"],
   ["POST", `/api/artifacts/${id}/versions`, { content: "big" }, 413, "ContentTooLarge"],

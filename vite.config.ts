@@ -15,8 +15,8 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
     overrides: [
       {
-        // The frozen contract (docs/plan.md §4). Version's Int check already rejects NaN and Infinity,
-        // and its Schema classes are compared by _tag and shape on purpose.
+        // Frozen contract (docs/plan.md §4): changing it needs its own PR. Version's Int check rejects NaN and
+        // Infinity (see Api.test.ts). Branding its classes is left to that PR.
         files: ["packages/domain/src/Api.ts"],
         rules: { "effecttsgo/schema-class-missing-brand": "off", "effecttsgo/schema-number": "off" },
       },

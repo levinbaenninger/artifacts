@@ -15,6 +15,8 @@ Node and pnpm come from Vite+ (`vp`). Do not install them another way.
 | `vp exec effect-tsgo vp check --fix` | the same, applying fixes                                                 |
 | `vp test`                            | Vitest across the workspace                                              |
 | `vp run -r build`                    | build every package that has a `build` script                            |
+| `pnpm dev`                           | `alchemy dev`: the whole stack on localhost:8787-8789, no account needed |
+| `pnpm smoke [url]`                   | `scripts/smoke.ts` end to end against a running stage (default :8787)    |
 
 Always run `vp run check`, never bare `vp check`. The lint config loads the Effect preset, which only the
 `effect-tsgo` wrapper can resolve; bare `vp check` fails with `Unknown plugin: 'effecttsgo'`. The pre-commit hook

@@ -1,0 +1,123 @@
+# Deploying
+
+`.github/workflows/deploy.yml` deploys to Cloudflare with Alchemy:
+
+| event                                          | job          | stage     | what runs                                                                      |
+| ---------------------------------------------- | ------------ | --------- | ------------------------------------------------------------------------------ |
+| push to `main`                                 | `prod`       | `prod`    | `alchemy deploy`                                                               |
+| PR opened, reopened or pushed (same repo only) | `pr`         | `pr-<n>`  | `alchemy deploy`, a PR comment with the preview URL, `scripts/smoke.ts` on it  |
+| PR closed (same repo only)                     | `destroy-pr` | `pr-<n>`  | `alchemy destroy`; it refuses the stage `prod`                                 |
+
+Every job is skipped until the repository variable `DEPLOY_ENABLED` is `true`. Until then the workflow shows as
+skipped and needs no secrets. PRs from forks never deploy, because they get no secrets.
+
+`ci.yml` needs none of this. Its `e2e` job runs the whole stack under `alchemy dev` with local state and runs the
+smoke against it.
+
+## One-time setup
+
+Do these in order. Steps 1 to 3 need a Cloudflare account; step 6 turns deploys on.
+
+### 1. Find the account ID and the workers.dev subdomain
+
+In the Cloudflare dashboard, open **Workers & Pages**. The account ID is on the right of the overview page. The
+subdomain is under **Account details → Subdomain**, shown as `<subdomain>.workers.dev`. If the account has never used
+Workers, the page asks you to pick a subdomain first.
+
+The deployed hosts follow from it:
+
+- prod: `https://artifacts-prod-web.<subdomain>.workers.dev`
+- PR 12: `https://artifacts-pr-12-web.<subdomain>.workers.dev`
+
+With a token from step 2 you can also read it from the API:
+
+```sh
+curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"
+```
+
+### 2. Create the CI API token
+
+**My Profile → API Tokens → Create Token → Create Custom Token.** Under **Permissions**, add these **Account**
+permissions. The dashboard calls write access "Edit".
+
+| permission group   | access |
+| ------------------ | ------ |
+| Workers Scripts    | Edit   |
+| Workers KV Storage | Edit   |
+| Workers R2 Storage | Edit   |
+| D1                 | Edit   |
+| Queues             | Edit   |
+| Cloudflare Pages   | Edit   |
+| Account Settings   | Edit   |
+| Secrets Store      | Edit   |
+| Workers Tail       | Read   |
+
+Under **Account Resources**, include only this account. Secrets Store is required: in CI, Alchemy reads the state
+store's credentials from the account's Secrets Store.
+
+`pnpm exec alchemy provider cloudflare token --account-id <account id>` creates the same token from the terminal; pick
+the groups above when it asks.
+
+### 3. Sign in locally and bootstrap the state store
+
+Deploys keep their state in a Worker on your account, which CI will not create on its own. From a checkout:
+
+```sh
+vp install
+pnpm exec alchemy profile edit          # connect Cloudflare and sign in
+pnpm exec alchemy profile show          # check the account is the one from step 1
+pnpm exec alchemy state bootstrap --backend cloudflare
+```
+
+### 4. Create the GitHub OAuth app (prod sign-in)
+
+Prod signs in with GitHub only. On GitHub, **Settings → Developer settings → OAuth Apps → New OAuth App**:
+
+- Homepage URL: `https://artifacts-prod-web.<subdomain>.workers.dev`
+- Authorization callback URL: `https://artifacts-prod-web.<subdomain>.workers.dev/api/auth/callback/github`
+
+Then **Generate a new client secret**. Keep the client ID and the secret for step 5.
+
+### 5. Add the repository secrets
+
+```sh
+gh secret set CLOUDFLARE_API_TOKEN      # the token from step 2
+gh secret set CLOUDFLARE_ACCOUNT_ID     # from step 1
+gh secret set GH_OAUTH_CLIENT_ID        # from step 4
+gh secret set GH_OAUTH_CLIENT_SECRET    # from step 4
+```
+
+`GITHUB_TOKEN` is the workflow's own token; it posts the preview comment. Nothing to add.
+
+### 6. Add the repository variables
+
+```sh
+gh variable set SIGNUP_ALLOWED_EMAILS --body "you@example.com"
+gh variable set DEPLOY_ENABLED --body true
+```
+
+`SIGNUP_ALLOWED_EMAILS` is a comma-separated list of emails that may create an account, on prod and on every PR
+stage. For prod, use the primary email of your GitHub account. Unset or empty means nobody can sign up; `*` opens
+sign-up to anyone, which is a bad idea for a host that serves arbitrary HTML.
+
+Set `DEPLOY_ENABLED` last. The next push to `main` deploys prod; the next push to a PR deploys its preview.
+
+## The smoke on PR previews
+
+Preview sign-up is closed except for the allow-list, so the `pr` job allow-lists two emails for the smoke:
+`smoke-<run>-owner@example.com` and `smoke-<run>-other@example.com`, with `<run>` random per deploy and masked in the
+logs. The smoke signs both up with a random password it never prints, so nobody can sign in to those accounts later.
+
+The smoke's expired-URL check needs the stage's content signing key, which lives only in the state store. CI does not
+read it, so that check is skipped on previews. It runs in `ci.yml`'s `e2e` job against `alchemy dev`.
+
+Prod gets no smoke, because it has no email and password sign-in.
+
+## Things to know
+
+- Closing a PR destroys its stage, including its D1 database and R2 bucket. The preview comment stays.
+- `BETTER_AUTH_SECRET` and `CONTENT_SIGNING_KEY` are generated per stage and kept in the state store. Losing the store
+  rotates them: sessions end and signed content URLs stop working. API keys keep working.
+- To deploy or destroy a stage by hand: `pnpm exec alchemy deploy --stage <stage>` and
+  `pnpm exec alchemy destroy --stage <stage>`.

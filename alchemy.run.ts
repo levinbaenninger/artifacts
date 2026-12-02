@@ -1,6 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as GitHub from "@alchemy.run/github"
 import * as Alchemy from "alchemy"
+import * as Output from "alchemy/Output"
 import { Stack } from "alchemy/Stack"
 import { Config, Effect, Layer } from "effect"
 
@@ -57,6 +58,18 @@ export default Alchemy.Stack(
       assets: { notFoundHandling: "single-page-application", runWorkerFirst: ["/api/*"] },
       env: { API: api },
     })
+    // Only a PR deploy exports PULL_REQUEST, so dev and prod never ask for a GitHub token. Same id: updated in place.
+    const github = yield* GitHub.GitHubEnv
+    if (github?.pr !== undefined) {
+      // GITHUB_SHA is the PR's merge commit; HEAD_SHA is the commit the author pushed.
+      const sha = yield* Config.String("HEAD_SHA").pipe(Config.withDefault(github.sha))
+      yield* GitHub.Comment("PreviewComment", {
+        owner: github.owner,
+        repository: github.repository,
+        issueNumber: github.pr,
+        body: Output.interpolate`Preview of \`${sha.slice(0, 7)}\`: ${web.url}`,
+      })
+    }
     return { web: web.url, content: content.url, stage }
   }),
 )

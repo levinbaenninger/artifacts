@@ -2,9 +2,9 @@
 // endpoints, without workerd. The test stubs only what needs Cloudflare: a bearer token names the user, R2 is a map,
 // and the library lives in memory.
 import * as Domain from "@alchemy.run/domain"
-import { Api, Authentication, ContentUrl, CurrentUser, Unauthorized, UserId } from "@artifacts/domain"
+import { Api, ArtifactId, Authentication, ContentUrl, CurrentUser, Unauthorized, UserId } from "@artifacts/domain"
 import { Artifacts, ArtifactsHandlers } from "@artifacts/domain/Artifacts.model"
-import { MemoryLibraryStore } from "@artifacts/domain/Library/LibraryStore"
+import { LibraryStore, MemoryLibraryStore } from "@artifacts/domain/Library/LibraryStore"
 import { Effect, Layer, Redacted } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -46,7 +46,38 @@ const AuthenticationByName = Layer.succeed(
 const handlers: Array<{ readonly dispose: () => Promise<void> }> = []
 afterEach(() => Promise.all(handlers.splice(0).map((h) => h.dispose())))
 
-const world = () => {
+/**
+ * The library as a reader can find it while an artifact is created: projections take one event per batch, so the
+ * row from `ArtifactCreated` (version 0) lands before `VersionPublished` raises it to 1.
+ */
+const halfCreated = {
+  id: ArtifactId.make("halfhalfhalfhalf"),
+  ownerId: UserId.make("sam"),
+  title: "Half",
+  kind: "html",
+  visibility: "private",
+  latestVersion: 0,
+  createdAt: 0,
+  updatedAt: 0,
+} as const
+const LibraryMidCreate = Layer.effect(
+  LibraryStore,
+  Effect.map(LibraryStore, (store) =>
+    LibraryStore.of({
+      ...store,
+      ownedBy: (ownerId, page) =>
+        store
+          .ownedBy(ownerId, page)
+          .pipe(
+            Effect.map((found) =>
+              ownerId === halfCreated.ownerId ? { ...found, entries: [halfCreated, ...found.entries] } : found,
+            ),
+          ),
+    }),
+  ),
+).pipe(Layer.provide(MemoryLibraryStore))
+
+const world = (library: Layer.Layer<LibraryStore> = MemoryLibraryStore) => {
   const objects = new Map<string, Uint8Array>()
   const env = {
     BUCKET: memoryBucket(objects),
@@ -57,7 +88,7 @@ const world = () => {
   } as unknown as Cloudflare.Env
   const runtimeEnv = Layer.succeed(RuntimeEnv, () => env)
   const hosted = Artifacts.layer(ArtifactsHandlers).pipe(
-    Layer.provide(Layer.mergeAll(MemoryLibraryStore, R2BlobStore, Domain.InMemory)),
+    Layer.provide(Layer.mergeAll(library, R2BlobStore, Domain.InMemory)),
     Layer.provideMerge(Blobs.layer),
     Layer.provideMerge(runtimeEnv),
   )
@@ -187,6 +218,16 @@ describe("public api over the model", () => {
     expect((await titles("alex")).map(([, title]: [string, string]) => title)).toEqual(["Alex's"])
     expect(await call("DELETE", `/artifacts/${first.id}`, { as: "sam" })).toEqual({ status: 204, body: undefined })
     expect(await titles("sam")).toEqual([[second.id, "Second"]])
+  })
+
+  it("an artifact still being created is not listed", async () => {
+    const { call } = world(LibraryMidCreate)
+    const { id } = (
+      await call("POST", "/artifacts", { as: "sam", body: { title: "A", kind: "html", content: html(1) } })
+    ).body.artifact
+    const list = await call("GET", "/artifacts", { as: "sam" })
+    expect(list.status).toBe(200)
+    expect(list.body.map((a: { id: string }) => a.id)).toEqual([id])
   })
 
   it("remove answers 204 once the bytes, the view and the list row are gone", async () => {

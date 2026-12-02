@@ -33,12 +33,15 @@ export const ArtifactsLive = HttpApiBuilder.group(
     const env = yield* RuntimeEnv
     const blobs = yield* Blobs
 
-    /** The head, or 404; it authorizes a write before a byte is stored. */
+    /**
+     * The head, or 404; it authorizes a write before a byte is stored. The view applies `ArtifactCreated` and
+     * `VersionPublished` one at a time, and the contract has no version 0, so a head in between is not found yet.
+     */
     const headOf = (domain: Owner, id: Http.ArtifactId, atLeast?: Receipt) =>
       domain.ArtifactDetail.get(id, atLeast ? { atLeast } : {}).pipe(
         refused(id),
         Effect.filterOrFail(
-          (head): head is ArtifactHead => head !== null,
+          (head): head is ArtifactHead => head !== null && head.latestVersion > 0,
           () => new Http.ArtifactNotFound({ id }),
         ),
       )
@@ -92,9 +95,10 @@ export const ArtifactsLive = HttpApiBuilder.group(
       list: Effect.fn(function* () {
         const domain = yield* owner
         const page = yield* domain.MyArtifacts({}, { take: 200 }).pipe(Effect.orDie)
-        return page.entries.map(
-          (row) => new Http.Artifact({ ...row, latestVersion: Http.Version.make(row.latestVersion) }),
-        )
+        // Like a head, a row between `ArtifactCreated` and `VersionPublished` is at version 0: not listed yet.
+        return page.entries
+          .filter((row) => row.latestVersion > 0)
+          .map((row) => new Http.Artifact({ ...row, latestVersion: Http.Version.make(row.latestVersion) }))
       }, Effect.scoped),
       create: Effect.fn(function* ({ payload }) {
         const bytes = yield* encode(payload.content)

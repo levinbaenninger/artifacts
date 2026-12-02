@@ -17,7 +17,8 @@ export const ShareLive = HttpApiBuilder.group(
         const shared = yield* anyone.SharedArtifact.get(id).pipe(
           Effect.catch((error) => (error._tag === "ArtifactNotFound" ? Effect.succeed(null) : Effect.die(error))),
         )
-        if (shared === null) return yield* new Http.ArtifactNotFound({ id })
+        // Version 0: the view has applied `ArtifactCreated` but not yet `VersionPublished`.
+        if (shared === null || shared.latestVersion === 0) return yield* new Http.ArtifactNotFound({ id })
         const version = query.version ?? Http.Version.make(shared.latestVersion)
         const page = yield* anyone.SharedArtifact.list(id, { where: { version }, take: 1 }).pipe(Effect.orDie)
         const found = page.entries[0]?.event

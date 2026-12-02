@@ -46,12 +46,11 @@ export default {
     const claims = await ContentUrl.verify(env.CONTENT_SIGNING_KEY, request.url, now)
     if (claims === "malformed") return error(400, "malformed content url")
     if (claims === "forbidden") return error(403, "forbidden")
-    // A deleted artifact's tombstone outlives any bytes a losing publish stores after the sweep.
-    const [tombstone, object] = await Promise.all([
-      env.BUCKET.head(ContentUrl.tombstoneKey(claims.artifactId)),
-      env.BUCKET.get(ContentUrl.objectKey(claims.artifactId, claims.sha256)),
-    ])
-    if (tombstone !== null || object === null) return error(404, "not found")
+    const object = await env.BUCKET.get(ContentUrl.objectKey(claims.artifactId, claims.sha256))
+    if (object === null) return error(404, "not found")
+    // Checked after the read: bytes a losing publish restores after the delete sweep are never served, because the
+    // sweep writes the tombstone before it removes anything and the tombstone is never removed.
+    if ((await env.BUCKET.head(ContentUrl.tombstoneKey(claims.artifactId))) !== null) return error(404, "not found")
     const body = claims.kind === "html" ? object.body : renderMarkdown(await object.text())
     return new Response(body, {
       headers: {

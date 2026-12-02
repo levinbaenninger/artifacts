@@ -17,7 +17,10 @@ secret.
 
 `destroy-pr` checks out the PR's base revision, not its head. `alchemy destroy` imports `alchemy.run.ts` and
 everything it imports, so destroying from the head would run the closed PR's code once more. If a PR added a resource
-type that the base's stack does not know yet, destroy may fail on it; destroy that stage by hand from the PR's branch.
+type that the base's stack does not know yet, destroy may fail on it. Then merge the stack change to `main` first and
+rerun the job, or destroy the stage by hand from a revision you have reviewed, with the `preview` token only. Never
+run `alchemy destroy` from an unreviewed branch with your own credentials: it executes that branch's code. Previews
+run only for PRs into `main`, so the base revision is always `main`.
 
 `ci.yml` needs none of this. Its `e2e` job runs the whole stack under `alchemy dev` with local state and runs the
 smoke against it.
@@ -117,6 +120,21 @@ exist.
 The `main`-only branch policy is what keeps PR code out of `production`. A same-repo PR can edit `deploy.yml` to ask
 for `environment: production`, and the policy refuses it, because a PR runs on `refs/pull/<n>/merge`, not `main`. Do
 not skip it.
+
+The policy only protects prod as long as `main` itself is protected: anyone who can push to `main` runs code with the
+production secrets. Before you give anyone write access (which is what lets their branches get previews), add a ruleset
+that blocks direct pushes and force pushes to `main` and requires a reviewed pull request:
+
+```sh
+gh api -X POST "repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/rulesets" --input - <<'JSON'
+{ "name": "protect main", "target": "branch", "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "rules": [ { "type": "deletion" }, { "type": "non_fast_forward" },
+    { "type": "pull_request", "parameters": { "required_approving_review_count": 1,
+      "dismiss_stale_reviews_on_push": true, "require_code_owner_review": false,
+      "require_last_push_approval": true, "required_review_thread_resolution": false } } ] }
+JSON
+```
 
 ```sh
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)

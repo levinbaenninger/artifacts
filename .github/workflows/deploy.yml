@@ -7,7 +7,9 @@ name: deploy
 on:
   push:
     branches: [main]
+  # Only PRs into main: destroy-pr runs the base revision's code with the preview token, so the base must be trusted.
   pull_request:
+    branches: [main]
     types: [opened, reopened, synchronize, closed]
 
 # One queue per stage: a PR's deploys and its destroy run in order, never two at once against the same state.

@@ -19,3 +19,33 @@ jobs:
       - run: vp run check
       - run: vp test
       - run: vp run -r build
+      - name: migrations match the schema
+        run: |
+          pnpm --filter @artifacts/api exec drizzle-kit generate
+          drift=$(git status --porcelain apps/api/migrations)
+          if [ -n "$drift" ]; then
+            echo "::error::apps/api/migrations is out of date; run drizzle-kit generate and commit the result"
+            echo "$drift"
+            exit 1
+          fi
+
+  # The whole stack under workerd with local state: no Cloudflare account, so it runs on forks too.
+  e2e:
+    runs-on: ubuntu-latest
+    env:
+      # The smoke reads the content signing key from this stage's local state.
+      ALCHEMY_STAGE: dev_ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version: "24"
+          cache: true
+      - name: start alchemy dev
+        run: pnpm exec alchemy dev --no-input > "$RUNNER_TEMP/dev.log" 2>&1 &
+      - name: wait for the web worker
+        run: timeout 300 bash -c 'until curl -fsS http://localhost:8787/api/config; do sleep 2; done'
+      - run: node scripts/smoke.ts http://localhost:8787
+      - name: dev log
+        if: failure()
+        run: cat "$RUNNER_TEMP/dev.log"

@@ -1,15 +1,18 @@
 // End-to-end assertions against a running stage (docs/plan.md §10 U1).
 // usage: node scripts/smoke.ts [web url, default http://localhost:8787]
 // The expired-URL check signs with the stage's content key: CONTENT_SIGNING_KEY, else the local alchemy state of
-// stage ALCHEMY_STAGE (default dev_$USER).
+// stage ALCHEMY_STAGE (default dev_$USER). Against a remote stage without CONTENT_SIGNING_KEY it is skipped.
+// SMOKE_RUN fixes the run id, so a deploy can allow-list the two sign-up emails smoke-<run>-{owner,other}@example.com.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { Schema } from "effect"
 import * as ContentUrl from "../packages/domain/src/ContentUrl.ts"
 
 const base = new URL(process.argv[2] ?? "http://localhost:8787").origin
-const run = `${Date.now()}`
-const password = `smoke-password-${run}`
+const run = process.env.SMOKE_RUN ?? `${Date.now()}`
+// Random and never printed: on a deployed stage the run id is in public CI logs.
+const password = crypto.randomUUID()
+const local = ["localhost", "127.0.0.1"].includes(new URL(base).hostname)
 
 const results: Array<boolean> = []
 const check = async (name: string, body: () => Promise<void>) => {
@@ -231,21 +234,23 @@ await check("tampered content URL is 403", async () => {
   assert.equal((await fetch(url)).status, 403)
 })
 
-await check("expired content URL is 403", async () => {
-  const url = new URL(v2.content.url)
-  const claims = Schema.decodeUnknownSync(ContentUrl.Claims)({
-    artifactId: html.artifact.id,
-    version: 2,
-    kind: "html",
-    sha256: url.searchParams.get("h"),
-    exp: Math.floor(Date.now() / 1000) - 1,
+if (!local && !process.env.CONTENT_SIGNING_KEY) console.log("SKIP  expired content URL is 403 (no CONTENT_SIGNING_KEY)")
+else
+  await check("expired content URL is 403", async () => {
+    const url = new URL(v2.content.url)
+    const claims = Schema.decodeUnknownSync(ContentUrl.Claims)({
+      artifactId: html.artifact.id,
+      version: 2,
+      kind: "html",
+      sha256: url.searchParams.get("h"),
+      exp: Math.floor(Date.now() / 1000) - 1,
+    })
+    // The same claims with a future expiry must pass, so the 403 below is the expiry and not a wrong key.
+    const live = await fetch(new URL(await ContentUrl.sign(signingKey(), { ...claims, exp: claims.exp + 60 }), url))
+    assert.equal(live.status, 200, "control URL signed with the stage key")
+    const expired = await fetch(new URL(await ContentUrl.sign(signingKey(), claims), url))
+    assert.equal(expired.status, 403)
   })
-  // The same claims with a future expiry must pass, so the 403 below is the expiry and not a wrong key.
-  const live = await fetch(new URL(await ContentUrl.sign(signingKey(), { ...claims, exp: claims.exp + 60 }), url))
-  assert.equal(live.status, 200, "control URL signed with the stage key")
-  const expired = await fetch(new URL(await ContentUrl.sign(signingKey(), claims), url))
-  assert.equal(expired.status, 403)
-})
 
 await check("unsigned content URL is 400", async () => {
   const url = new URL(v2.content.url)
